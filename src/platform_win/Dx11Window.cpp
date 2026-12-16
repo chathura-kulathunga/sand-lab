@@ -265,8 +265,12 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             self->input_.wheelDelta += GET_WHEEL_DELTA_WPARAM(wParam);
             return 0;
         case WM_KEYDOWN:
-            if (wParam >= '1' && wParam <= '5') {
+            if (wParam >= '1' && wParam <= '9') {
                 self->input_.selectedSlot = static_cast<int>(wParam - '0');
+            } else if (wParam == '0') {
+                self->input_.selectedSlot = 10;
+            } else if (wParam == 'E') {
+                self->input_.selectedSlot = 11;
             } else if (wParam == 'C') {
                 self->input_.clearPressed = true;
             } else if (wParam == VK_SPACE) {

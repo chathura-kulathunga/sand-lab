@@ -38,7 +38,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    Element selected = Element::Sand;
+    BrushTool selected = BrushTool::Sand;
     int brushRadius = 8;
     bool paused = false;
     int prevMouseX = -1;
@@ -64,11 +64,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         InputState in = window.consumeInput();
 
-        if (in.selectedSlot == 1) selected = Element::Sand;
-        if (in.selectedSlot == 2) selected = Element::Water;
-        if (in.selectedSlot == 3) selected = Element::Stone;
-        if (in.selectedSlot == 4) selected = Element::Wood;
-        if (in.selectedSlot == 5) selected = Element::Empty;
+        if (in.selectedSlot >= 1 && in.selectedSlot <= 11) {
+            selected = static_cast<BrushTool>(in.selectedSlot);
+        }
 
         if (in.wheelDelta != 0) {
             brushRadius = std::clamp(brushRadius + (in.wheelDelta > 0 ? 2 : -2), 1, 45);
@@ -77,11 +75,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (in.pausePressed) paused = !paused;
 
         if (in.leftDown || in.rightDown) {
-            Element activeBrush = in.rightDown ? Element::Empty : selected;
-            if (prevMouseX >= 0) {
-                world.paintLine(prevMouseX, prevMouseY, in.mouseX, in.mouseY, brushRadius, activeBrush);
+            BrushTool activeTool = in.rightDown ? BrushTool::Eraser : selected;
+
+            if (activeTool == BrushTool::Lightning) {
+                world.castLightning(in.mouseX, in.mouseY);
             } else {
-                world.paintCircle(in.mouseX, in.mouseY, brushRadius, activeBrush);
+                Element elem = toolToElement(activeTool);
+                if (prevMouseX >= 0) {
+                    world.paintLine(prevMouseX, prevMouseY, in.mouseX, in.mouseY, brushRadius, elem);
+                } else {
+                    world.paintCircle(in.mouseX, in.mouseY, brushRadius, elem);
+                }
             }
             prevMouseX = in.mouseX;
             prevMouseY = in.mouseY;
@@ -101,7 +105,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
 
         world.render(buffer);
-        drawBrushRing(buffer, in.mouseX, in.mouseY, brushRadius, elementPreviewColor(in.rightDown ? Element::Empty : selected));
+        BrushTool cursorTool = in.rightDown ? BrushTool::Eraser : selected;
+        drawBrushRing(buffer, in.mouseX, in.mouseY, brushRadius, toolPreviewColor(cursorTool));
         window.render(buffer);
         ++renderFrames;
 
@@ -109,15 +114,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (statsElapsed >= 0.35) {
             double simHz = simSteps / statsElapsed;
             double fps = renderFrames / statsElapsed;
-            wchar_t title[240];
+            wchar_t title[260];
             std::swprintf(
-                title, 240,
-                L"Sand-Lab (%ls) // Physics: %.1f Hz  |  Display: %.1f FPS  |  Particles: %d  |  [%hs] Size: %d%ls",
+                title, 260,
+                L"Sand-Lab (%ls) // %.1f Hz | %.1f FPS | Particles: %d | [%hs] Size: %d%ls",
                 kBuildMode,
                 simHz,
                 fps,
                 world.particleCount(),
-                elementName(selected),
+                toolName(selected),
                 brushRadius,
                 paused ? L" (PAUSED)" : L""
             );
