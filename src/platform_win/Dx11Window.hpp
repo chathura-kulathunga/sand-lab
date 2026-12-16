@@ -12,6 +12,17 @@
 #include <string>
 #include "core/PixelBuffer.hpp"
 
+struct InputState {
+    int mouseX = 0;
+    int mouseY = 0;
+    bool leftDown = false;
+    bool rightDown = false;
+    int wheelDelta = 0;
+    int selectedSlot = 0; // 1..5 when pressed, 0 otherwise
+    bool clearPressed = false;
+    bool pausePressed = false;
+};
+
 class Dx11Window {
 public:
     Dx11Window(int windowWidth, int windowHeight, int texWidth, int texHeight, const std::wstring& title);
@@ -21,11 +32,17 @@ public:
     bool processMessages();
     void render(const PixelBuffer& buffer);
     void setTitle(const std::wstring& title);
+    InputState consumeInput();
 
 private:
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     bool initD3D(int texWidth, int texHeight);
     void onResize(UINT width, UINT height);
+    void updateMousePos(LPARAM lParam);
+
+    int texWidth_ = 0;
+    int texHeight_ = 0;
+    InputState input_{};
 
     HWND hwnd_ = nullptr;
     ID3D11Device* device_ = nullptr;

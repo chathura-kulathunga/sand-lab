@@ -1,5 +1,7 @@
 #include "Dx11Window.hpp"
+#include <windowsx.h>
 #include <d3dcompiler.h>
+#include <algorithm>
 #include <cstring>
 
 static const char* kShaderSrc = R"(
@@ -23,7 +25,8 @@ float4 PSMain(VSOut input) : SV_TARGET {
 }
 )";
 
-Dx11Window::Dx11Window(int windowWidth, int windowHeight, int texWidth, int texHeight, const std::wstring& title) {
+Dx11Window::Dx11Window(int windowWidth, int windowHeight, int texWidth, int texHeight, const std::wstring& title)
+    : texWidth_(texWidth), texHeight_(texHeight) {
     HINSTANCE hInst = GetModuleHandleW(nullptr);
 
     WNDCLASSEXW wc{};
@@ -31,7 +34,7 @@ Dx11Window::Dx11Window(int windowWidth, int windowHeight, int texWidth, int texH
     wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = windowProc;
     wc.hInstance = hInst;
-    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hCursor = LoadCursor(nullptr, IDC_CROSS);
     wc.lpszClassName = L"SandLabWindowClass";
     RegisterClassExW(&wc);
 
@@ -160,6 +163,31 @@ void Dx11Window::onResize(UINT width, UINT height) {
     context_->RSSetViewports(1, &vp);
 }
 
+void Dx11Window::updateMousePos(LPARAM lParam) {
+    RECT rc{};
+    GetClientRect(hwnd_, &rc);
+    int cw = std::max(1, static_cast<int>(rc.right - rc.left));
+    int ch = std::max(1, static_cast<int>(rc.bottom - rc.top));
+
+    int rawX = GET_X_LPARAM(lParam);
+    int rawY = GET_Y_LPARAM(lParam);
+
+    int sx = (rawX * texWidth_) / cw;
+    int sy = (rawY * texHeight_) / ch;
+
+    input_.mouseX = std::clamp(sx, 0, texWidth_ - 1);
+    input_.mouseY = std::clamp(sy, 0, texHeight_ - 1);
+}
+
+InputState Dx11Window::consumeInput() {
+    InputState snapshot = input_;
+    input_.wheelDelta = 0;
+    input_.selectedSlot = 0;
+    input_.clearPressed = false;
+    input_.pausePressed = false;
+    return snapshot;
+}
+
 bool Dx11Window::processMessages() {
     MSG msg{};
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -206,9 +234,44 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
     }
 
     auto* self = reinterpret_cast<Dx11Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!self) return DefWindowProcW(hwnd, msg, wParam, lParam);
+
     switch (msg) {
         case WM_SIZE:
-            if (self) self->onResize(LOWORD(lParam), HIWORD(lParam));
+            self->onResize(LOWORD(lParam), HIWORD(lParam));
+            return 0;
+        case WM_MOUSEMOVE:
+            self->updateMousePos(lParam);
+            return 0;
+        case WM_LBUTTONDOWN:
+            self->updateMousePos(lParam);
+            self->input_.leftDown = true;
+            SetCapture(hwnd);
+            return 0;
+        case WM_LBUTTONUP:
+            self->input_.leftDown = false;
+            if (!self->input_.rightDown) ReleaseCapture();
+            return 0;
+        case WM_RBUTTONDOWN:
+            self->updateMousePos(lParam);
+            self->input_.rightDown = true;
+            SetCapture(hwnd);
+            return 0;
+        case WM_RBUTTONUP:
+            self->input_.rightDown = false;
+            if (!self->input_.leftDown) ReleaseCapture();
+            return 0;
+        case WM_MOUSEWHEEL:
+            self->input_.wheelDelta += GET_WHEEL_DELTA_WPARAM(wParam);
+            return 0;
+        case WM_KEYDOWN:
+            if (wParam >= '1' && wParam <= '5') {
+                self->input_.selectedSlot = static_cast<int>(wParam - '0');
+            } else if (wParam == 'C') {
+                self->input_.clearPressed = true;
+            } else if (wParam == VK_SPACE) {
+                self->input_.pausePressed = true;
+            }
             return 0;
         case WM_DESTROY:
             PostQuitMessage(0);

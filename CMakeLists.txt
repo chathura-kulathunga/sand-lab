@@ -9,6 +9,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(sand-lab WIN32
         src/main.cpp
+        src/sim/World.cpp
         src/platform_win/Dx11Window.cpp
 )
 
@@ -20,4 +21,5 @@ target_link_libraries(sand-lab PRIVATE
         d3dcompiler
         user32
         gdi32
+        winmm
 )
