@@ -1,72 +1,133 @@
 #include "core/PixelBuffer.hpp"
+#include "sim/Elements.hpp"
+#include "sim/World.hpp"
 #include "platform_win/Dx11Window.hpp"
+#include <mmsystem.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+
+static void drawBrushRing(PixelBuffer& buffer, int cx, int cy, int radius, uint32_t color) {
+    constexpr int kSegments = 48;
+    for (int i = 0; i < kSegments; ++i) {
+        double angle = (6.28318530718 * i) / kSegments;
+        int x = cx + static_cast<int>(std::lround(std::cos(angle) * radius));
+        int y = cy + static_cast<int>(std::lround(std::sin(angle) * radius));
+        buffer.setPixel(x, y, color);
+    }
+}
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     constexpr int kSimWidth = 800;
     constexpr int kSimHeight = 450;
-    constexpr double kTargetFps = 120.0;
-    constexpr double kFrameDuration = 1.0 / kTargetFps;
+    constexpr double kSimStep = 1.0 / 120.0;
+
+#ifdef NDEBUG
+    constexpr const wchar_t* kBuildMode = L"Release";
+#else
+    constexpr const wchar_t* kBuildMode = L"Debug";
+#endif
+
+    timeBeginPeriod(1);
 
     PixelBuffer buffer(kSimWidth, kSimHeight);
-    Dx11Window window(1280, 720, kSimWidth, kSimHeight, L"Sand-Lab // 120 FPS Engine");
-    if (!window.isValid()) return 1;
+    World world(kSimWidth, kSimHeight);
+    Dx11Window window(1280, 720, kSimWidth, kSimHeight, L"Sand-Lab");
+    if (!window.isValid()) {
+        timeEndPeriod(1);
+        return 1;
+    }
 
-    const uint32_t colObsidian = PixelBuffer::packColor(3, 3, 3);
-    const uint32_t colGold     = PixelBuffer::packColor(212, 175, 55);
-    const uint32_t colRoseGem  = PixelBuffer::packColor(139, 0, 0);
+    Element selected = Element::Sand;
+    int brushRadius = 8;
+    bool paused = false;
+    int prevMouseX = -1;
+    int prevMouseY = -1;
 
-    LARGE_INTEGER freq{}, lastTime{}, fpsTimer{};
+    LARGE_INTEGER freq{}, lastTime{}, statsTimer{};
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&lastTime);
-    fpsTimer = lastTime;
+    statsTimer = lastTime;
 
-    int frameCount = 0;
-    double elapsed = 0.0;
+    double accumulator = 0.0;
+    int simSteps = 0;
+    int renderFrames = 0;
 
     while (window.processMessages()) {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        double dt = static_cast<double>(now.QuadPart - lastTime.QuadPart) / freq.QuadPart;
-
-        if (dt < kFrameDuration) {
-            if (kFrameDuration - dt > 0.002) {
-                Sleep(1);
-            }
-            continue;
-        }
-
+        double frameDt = static_cast<double>(now.QuadPart - lastTime.QuadPart) / freq.QuadPart;
         lastTime = now;
-        elapsed += dt;
 
-        // Clear to obsidian and draw a test gold & rose-gem signal wave
-        buffer.clear(colObsidian);
-        for (int x = 0; x < kSimWidth; ++x) {
-            buffer.setPixel(x, 0, colGold);
-            buffer.setPixel(x, kSimHeight - 1, colGold);
+        if (frameDt > 0.025) frameDt = 0.025;
+        accumulator += frameDt;
 
-            int y1 = static_cast<int>(kSimHeight * 0.5 + std::sin(x * 0.025 + elapsed * 6.0) * 70.0);
-            int y2 = static_cast<int>(kSimHeight * 0.5 + std::cos(x * 0.025 - elapsed * 4.5) * 70.0);
-            buffer.setPixel(x, y1, colGold);
-            buffer.setPixel(x, y1 + 1, colGold);
-            buffer.setPixel(x, y2, colRoseGem);
-            buffer.setPixel(x, y2 + 1, colRoseGem);
+        InputState in = window.consumeInput();
+
+        if (in.selectedSlot == 1) selected = Element::Sand;
+        if (in.selectedSlot == 2) selected = Element::Water;
+        if (in.selectedSlot == 3) selected = Element::Stone;
+        if (in.selectedSlot == 4) selected = Element::Wood;
+        if (in.selectedSlot == 5) selected = Element::Empty;
+
+        if (in.wheelDelta != 0) {
+            brushRadius = std::clamp(brushRadius + (in.wheelDelta > 0 ? 2 : -2), 1, 45);
+        }
+        if (in.clearPressed) world.clear();
+        if (in.pausePressed) paused = !paused;
+
+        if (in.leftDown || in.rightDown) {
+            Element activeBrush = in.rightDown ? Element::Empty : selected;
+            if (prevMouseX >= 0) {
+                world.paintLine(prevMouseX, prevMouseY, in.mouseX, in.mouseY, brushRadius, activeBrush);
+            } else {
+                world.paintCircle(in.mouseX, in.mouseY, brushRadius, activeBrush);
+            }
+            prevMouseX = in.mouseX;
+            prevMouseY = in.mouseY;
+        } else {
+            prevMouseX = -1;
+            prevMouseY = -1;
         }
 
-        window.render(buffer);
+        int safetyCap = 0;
+        while (accumulator >= kSimStep && safetyCap < 2) {
+            if (!paused) {
+                world.step();
+            }
+            accumulator -= kSimStep;
+            ++simSteps;
+            ++safetyCap;
+        }
 
-        ++frameCount;
-        double fpsElapsed = static_cast<double>(now.QuadPart - fpsTimer.QuadPart) / freq.QuadPart;
-        if (fpsElapsed >= 0.5) {
-            double fps = frameCount / fpsElapsed;
-            wchar_t title[128];
-            std::swprintf(title, 128, L"Sand-Lab // %.1f FPS  |  Grid: %dx%d", fps, kSimWidth, kSimHeight);
+        world.render(buffer);
+        drawBrushRing(buffer, in.mouseX, in.mouseY, brushRadius, elementPreviewColor(in.rightDown ? Element::Empty : selected));
+        window.render(buffer);
+        ++renderFrames;
+
+        double statsElapsed = static_cast<double>(now.QuadPart - statsTimer.QuadPart) / freq.QuadPart;
+        if (statsElapsed >= 0.35) {
+            double simHz = simSteps / statsElapsed;
+            double fps = renderFrames / statsElapsed;
+            wchar_t title[240];
+            std::swprintf(
+                title, 240,
+                L"Sand-Lab (%ls) // Physics: %.1f Hz  |  Display: %.1f FPS  |  Particles: %d  |  [%hs] Size: %d%ls",
+                kBuildMode,
+                simHz,
+                fps,
+                world.particleCount(),
+                elementName(selected),
+                brushRadius,
+                paused ? L" (PAUSED)" : L""
+            );
             window.setTitle(title);
-            frameCount = 0;
-            fpsTimer = now;
+            simSteps = 0;
+            renderFrames = 0;
+            statsTimer = now;
         }
     }
 
+    timeEndPeriod(1);
     return 0;
 }
