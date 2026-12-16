@@ -15,6 +15,7 @@ public:
 
     void paintCircle(int cx, int cy, int radius, Element element);
     void paintLine(int x0, int y0, int x1, int y1, int radius, Element element);
+    void castLightning(int startX, int startY);
 
     int width() const { return width_; }
     int height() const { return height_; }
@@ -30,9 +31,24 @@ private:
     }
 
     uint32_t nextRand();
+    void setCell(int idx, Element e, uint8_t life = 0, int8_t vx = 0, int8_t vy = 1);
+    void clearCell(int idx);
     void swapCells(int idxA, int idxB);
+
+    void explode(int cx, int cy, int radius);
+    void energizeMetal(int x, int y);
+
     void updateSand(int x, int y);
+    void updateGunpowder(int x, int y);
     void updateWater(int x, int y);
+    void updateAcid(int x, int y);
+    void updateLava(int x, int y);
+    void updateFire(int x, int y);
+    void updateSmoke(int x, int y);
+    void updateSpark(int x, int y);
+    void updateMetal(int x, int y);
+    void updateStone(int x, int y);
+    void updateCharge(int x, int y);
 
     int width_;
     int height_;
@@ -43,6 +59,7 @@ private:
     std::vector<Element> cells_;
     std::vector<uint32_t> colors_;
     std::vector<uint8_t> updated_;
-    std::vector<uint8_t> vy_;  // Fall speed (1..6)
-    std::vector<int8_t> dir_;  // Horizontal flow direction (-1 left, +1 right)
+    std::vector<int8_t> vx_;
+    std::vector<int8_t> vy_;
+    std::vector<uint8_t> life_;
 };
