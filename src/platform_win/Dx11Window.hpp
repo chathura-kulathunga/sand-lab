@@ -21,6 +21,7 @@ struct InputState {
     int selectedSlot = 0; // 1..11 when pressed, 0 otherwise
     bool clearPressed = false;
     bool pausePressed = false;
+    bool toggleHudPressed = false;
 };
 
 class Dx11Window {
@@ -30,9 +31,14 @@ public:
 
     bool isValid() const { return hwnd_ != nullptr && device_ != nullptr; }
     bool processMessages();
-    void render(const PixelBuffer& buffer);
+    void drawBuffer(const PixelBuffer& buffer);
+    void present();
     void setTitle(const std::wstring& title);
     InputState consumeInput();
+
+    HWND hwnd() const { return hwnd_; }
+    ID3D11Device* device() const { return device_; }
+    ID3D11DeviceContext* context() const { return context_; }
 
 private:
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);

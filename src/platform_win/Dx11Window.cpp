@@ -1,8 +1,11 @@
 #include "Dx11Window.hpp"
 #include <windowsx.h>
 #include <d3dcompiler.h>
+#include <imgui.h>
 #include <algorithm>
 #include <cstring>
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 static const char* kShaderSrc = R"(
 struct VSOut {
@@ -185,6 +188,7 @@ InputState Dx11Window::consumeInput() {
     input_.selectedSlot = 0;
     input_.clearPressed = false;
     input_.pausePressed = false;
+    input_.toggleHudPressed = false;
     return snapshot;
 }
 
@@ -198,7 +202,7 @@ bool Dx11Window::processMessages() {
     return true;
 }
 
-void Dx11Window::render(const PixelBuffer& buffer) {
+void Dx11Window::drawBuffer(const PixelBuffer& buffer) {
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (SUCCEEDED(context_->Map(screenTex_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         const size_t rowBytes = static_cast<size_t>(buffer.width) * sizeof(uint32_t);
@@ -210,6 +214,14 @@ void Dx11Window::render(const PixelBuffer& buffer) {
         context_->Unmap(screenTex_, 0);
     }
 
+    RECT clientRect{};
+    GetClientRect(hwnd_, &clientRect);
+    D3D11_VIEWPORT vp{};
+    vp.Width = static_cast<float>(std::max<LONG>(1, clientRect.right - clientRect.left));
+    vp.Height = static_cast<float>(std::max<LONG>(1, clientRect.bottom - clientRect.top));
+    vp.MaxDepth = 1.0f;
+    context_->RSSetViewports(1, &vp);
+
     context_->OMSetRenderTargets(1, &rtv_, nullptr);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context_->IASetInputLayout(nullptr);
@@ -218,7 +230,9 @@ void Dx11Window::render(const PixelBuffer& buffer) {
     context_->PSSetShaderResources(0, 1, &screenSrv_);
     context_->PSSetSamplers(0, 1, &sampler_);
     context_->Draw(3, 0);
+}
 
+void Dx11Window::present() {
     swapChain_->Present(0, 0);
 }
 
@@ -233,8 +247,18 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
         return TRUE;
     }
 
+    const bool hasImGui = (ImGui::GetCurrentContext() != nullptr);
+    if (hasImGui) {
+        if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam)) {
+            return 1;
+        }
+    }
+
     auto* self = reinterpret_cast<Dx11Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (!self) return DefWindowProcW(hwnd, msg, wParam, lParam);
+
+    const bool uiWantsMouse = hasImGui && ImGui::GetIO().WantCaptureMouse;
+    const bool uiWantsKeyboard = hasImGui && ImGui::GetIO().WantCaptureKeyboard;
 
     switch (msg) {
         case WM_SIZE:
@@ -244,6 +268,7 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             self->updateMousePos(lParam);
             return 0;
         case WM_LBUTTONDOWN:
+            if (uiWantsMouse) return 0;
             self->updateMousePos(lParam);
             self->input_.leftDown = true;
             SetCapture(hwnd);
@@ -253,6 +278,7 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             if (!self->input_.rightDown) ReleaseCapture();
             return 0;
         case WM_RBUTTONDOWN:
+            if (uiWantsMouse) return 0;
             self->updateMousePos(lParam);
             self->input_.rightDown = true;
             SetCapture(hwnd);
@@ -262,9 +288,11 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             if (!self->input_.leftDown) ReleaseCapture();
             return 0;
         case WM_MOUSEWHEEL:
+            if (uiWantsMouse) return 0;
             self->input_.wheelDelta += GET_WHEEL_DELTA_WPARAM(wParam);
             return 0;
         case WM_KEYDOWN:
+            if (uiWantsKeyboard) return 0;
             if (wParam >= '1' && wParam <= '9') {
                 self->input_.selectedSlot = static_cast<int>(wParam - '0');
             } else if (wParam == '0') {
@@ -275,6 +303,8 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
                 self->input_.clearPressed = true;
             } else if (wParam == VK_SPACE) {
                 self->input_.pausePressed = true;
+            } else if (wParam == 'H' || wParam == VK_TAB) {
+                self->input_.toggleHudPressed = true;
             }
             return 0;
         case WM_DESTROY:

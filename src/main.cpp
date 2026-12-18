@@ -2,6 +2,7 @@
 #include "sim/Elements.hpp"
 #include "sim/World.hpp"
 #include "platform_win/Dx11Window.hpp"
+#include "ui/HudOverlay.hpp"
 #include <mmsystem.h>
 #include <algorithm>
 #include <cmath>
@@ -38,16 +39,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    BrushTool selected = BrushTool::Sand;
-    int brushRadius = 8;
-    bool paused = false;
+    // Constructed after window so it destroys cleanly before DX11 shuts down
+    HudOverlay hud(window.hwnd(), window.device(), window.context());
+    HudState hudState{};
+    TelemetryData telemetry{};
+    telemetry.gridWidth = kSimWidth;
+    telemetry.gridHeight = kSimHeight;
+    telemetry.maxParticles = kSimWidth * kSimHeight;
+
     int prevMouseX = -1;
     int prevMouseY = -1;
 
-    LARGE_INTEGER freq{}, lastTime{}, statsTimer{};
+    LARGE_INTEGER freq{}, lastTime{}, statsTimer{}, graphTimer{};
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&lastTime);
     statsTimer = lastTime;
+    graphTimer = lastTime;
 
     double accumulator = 0.0;
     int simSteps = 0;
@@ -59,32 +66,37 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         double frameDt = static_cast<double>(now.QuadPart - lastTime.QuadPart) / freq.QuadPart;
         lastTime = now;
 
-        if (frameDt > 0.025) frameDt = 0.025;
-        accumulator += frameDt;
+        if (frameDt > 0.035) frameDt = 0.035;
 
         InputState in = window.consumeInput();
 
         if (in.selectedSlot >= 1 && in.selectedSlot <= 11) {
-            selected = static_cast<BrushTool>(in.selectedSlot);
+            hudState.selectedTool = static_cast<BrushTool>(in.selectedSlot);
         }
-
         if (in.wheelDelta != 0) {
-            brushRadius = std::clamp(brushRadius + (in.wheelDelta > 0 ? 2 : -2), 1, 45);
+            hudState.brushRadius = std::clamp(hudState.brushRadius + (in.wheelDelta > 0 ? 2 : -2), 1, 45);
         }
-        if (in.clearPressed) world.clear();
-        if (in.pausePressed) paused = !paused;
+        if (in.clearPressed) hudState.clearRequested = true;
+        if (in.pausePressed) hudState.paused = !hudState.paused;
+        if (in.toggleHudPressed) hudState.visible = !hudState.visible;
 
-        if (in.leftDown || in.rightDown) {
-            BrushTool activeTool = in.rightDown ? BrushTool::Eraser : selected;
+        if (hudState.clearRequested) {
+            world.clear();
+            hudState.clearRequested = false;
+        }
+
+        // Only paint when the cursor is over the simulation canvas, not the HUD
+        if (!hud.wantsMouse() && (in.leftDown || in.rightDown)) {
+            BrushTool activeTool = in.rightDown ? BrushTool::Eraser : hudState.selectedTool;
 
             if (activeTool == BrushTool::Lightning) {
                 world.castLightning(in.mouseX, in.mouseY);
             } else {
                 Element elem = toolToElement(activeTool);
                 if (prevMouseX >= 0) {
-                    world.paintLine(prevMouseX, prevMouseY, in.mouseX, in.mouseY, brushRadius, elem);
+                    world.paintLine(prevMouseX, prevMouseY, in.mouseX, in.mouseY, hudState.brushRadius, elem);
                 } else {
-                    world.paintCircle(in.mouseX, in.mouseY, brushRadius, elem);
+                    world.paintCircle(in.mouseX, in.mouseY, hudState.brushRadius, elem);
                 }
             }
             prevMouseX = in.mouseX;
@@ -94,42 +106,63 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             prevMouseY = -1;
         }
 
-        int safetyCap = 0;
-        while (accumulator >= kSimStep && safetyCap < 2) {
-            if (!paused) {
+        if (hudState.paused) {
+            accumulator = 0.0;
+            if (hudState.stepOnce) {
                 world.step();
+                ++simSteps;
+                hudState.stepOnce = false;
             }
-            accumulator -= kSimStep;
-            ++simSteps;
-            ++safetyCap;
+        } else {
+            accumulator += frameDt * static_cast<double>(hudState.timeScale);
+            int safetyCap = 0;
+            while (accumulator >= kSimStep && safetyCap < 4) {
+                world.step();
+                accumulator -= kSimStep;
+                ++simSteps;
+                ++safetyCap;
+            }
         }
 
         world.render(buffer);
-        BrushTool cursorTool = in.rightDown ? BrushTool::Eraser : selected;
-        drawBrushRing(buffer, in.mouseX, in.mouseY, brushRadius, toolPreviewColor(cursorTool));
-        window.render(buffer);
+        if (!hud.wantsMouse()) {
+            BrushTool cursorTool = in.rightDown ? BrushTool::Eraser : hudState.selectedTool;
+            drawBrushRing(buffer, in.mouseX, in.mouseY, hudState.brushRadius, toolPreviewColor(cursorTool));
+        }
+
+        window.drawBuffer(buffer);
+        hud.render(hudState, telemetry);
+        window.present();
         ++renderFrames;
 
         double statsElapsed = static_cast<double>(now.QuadPart - statsTimer.QuadPart) / freq.QuadPart;
-        if (statsElapsed >= 0.35) {
-            double simHz = simSteps / statsElapsed;
-            double fps = renderFrames / statsElapsed;
-            wchar_t title[260];
+        if (statsElapsed >= 0.25) {
+            telemetry.physicsHz = static_cast<float>(simSteps / statsElapsed);
+            telemetry.displayFps = static_cast<float>(renderFrames / statsElapsed);
+            telemetry.frameTimeMs = (telemetry.displayFps > 0.0f) ? (1000.0f / telemetry.displayFps) : 0.0f;
+            telemetry.particleCount = world.particleCount();
+
+            wchar_t title[220];
             std::swprintf(
-                title, 260,
-                L"Sand-Lab (%ls) // %.1f Hz | %.1f FPS | Particles: %d | [%hs] Size: %d%ls",
+                title, 220,
+                L"Sand-Lab (%ls) // %.1f Hz | %.1f FPS | Particles: %d%ls",
                 kBuildMode,
-                simHz,
-                fps,
-                world.particleCount(),
-                toolName(selected),
-                brushRadius,
-                paused ? L" (PAUSED)" : L""
+                telemetry.physicsHz,
+                telemetry.displayFps,
+                telemetry.particleCount,
+                hudState.paused ? L" (PAUSED)" : L""
             );
             window.setTitle(title);
+
             simSteps = 0;
             renderFrames = 0;
             statsTimer = now;
+        }
+
+        double graphElapsed = static_cast<double>(now.QuadPart - graphTimer.QuadPart) / freq.QuadPart;
+        if (graphElapsed >= 0.10) {
+            hud.pushSample(telemetry.physicsHz, world.particleCount());
+            graphTimer = now;
         }
     }
 
