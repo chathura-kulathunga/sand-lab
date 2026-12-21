@@ -1,20 +1,30 @@
 #include "core/PixelBuffer.hpp"
 #include "sim/Elements.hpp"
 #include "sim/World.hpp"
+#include "sim/Levels.hpp"
 #include "platform_win/Dx11Window.hpp"
 #include "ui/HudOverlay.hpp"
 #include <mmsystem.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 
-static void drawBrushRing(PixelBuffer& buffer, int cx, int cy, int radius, uint32_t color) {
-    constexpr int kSegments = 48;
-    for (int i = 0; i < kSegments; ++i) {
-        double angle = (6.28318530718 * i) / kSegments;
-        int x = cx + static_cast<int>(std::lround(std::cos(angle) * radius));
-        int y = cy + static_cast<int>(std::lround(std::sin(angle) * radius));
-        buffer.setPixel(x, y, color);
+namespace {
+    struct HistoryEntry {
+        WorldSnapshot world;
+        std::array<int, kBrushToolCount + 1> budgets;
+    };
+
+    void drawBrushRing(PixelBuffer& buffer, int cx, int cy, int radius, uint32_t color, bool isSwirl) {
+        int drawR = isSwirl ? std::max(28, radius * 2 + 20) : radius;
+        constexpr int kSegments = 48;
+        for (int i = 0; i < kSegments; ++i) {
+            double angle = (6.28318530718 * i) / kSegments;
+            int x = cx + static_cast<int>(std::lround(std::cos(angle) * drawR));
+            int y = cy + static_cast<int>(std::lround(std::sin(angle) * drawR));
+            buffer.setPixel(x, y, color);
+        }
     }
 }
 
@@ -22,6 +32,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     constexpr int kSimWidth = 800;
     constexpr int kSimHeight = 450;
     constexpr double kSimStep = 1.0 / 120.0;
+    constexpr size_t kMaxUndoHistory = 12;
 
 #ifdef NDEBUG
     constexpr const wchar_t* kBuildMode = L"Release";
@@ -39,7 +50,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    // Constructed after window so it destroys cleanly before DX11 shuts down
     HudOverlay hud(window.hwnd(), window.device(), window.context());
     HudState hudState{};
     TelemetryData telemetry{};
@@ -47,8 +57,46 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     telemetry.gridHeight = kSimHeight;
     telemetry.maxParticles = kSimWidth * kSimHeight;
 
+    std::deque<HistoryEntry> undoStack;
+    std::deque<HistoryEntry> redoStack;
+
+    auto pushUndo = [&]() {
+        undoStack.push_back({ world.captureSnapshot(), hudState.budgets });
+        if (undoStack.size() > kMaxUndoHistory) undoStack.pop_front();
+        redoStack.clear();
+    };
+
+    auto startPuzzle = [&](int idx) {
+        hudState.mode = GameMode::Puzzle;
+        hudState.currentLevel = std::clamp(idx, 0, kPuzzleCount - 1);
+        const PuzzleLevelInfo& info = getPuzzleInfo(hudState.currentLevel);
+        hudState.budgets = info.budgets;
+        hudState.selectedTool = info.defaultTool;
+        hudState.paused = false;
+        hudState.coreTriggered = false;
+        loadPuzzleLevel(world, hudState.currentLevel);
+        undoStack.clear();
+        redoStack.clear();
+    };
+
+    auto startPreset = [&](SandboxPreset preset) {
+        hudState.mode = GameMode::Sandbox;
+        hudState.currentPreset = preset;
+        hudState.budgets.fill(-1);
+        hudState.paused = false;
+        hudState.coreTriggered = false;
+        loadSandboxPreset(world, preset);
+        undoStack.clear();
+        redoStack.clear();
+    };
+
+    // Launch straight into Level 01 so the player has an instant goal (no blank screen!)
+    startPuzzle(0);
+
     int prevMouseX = -1;
     int prevMouseY = -1;
+    bool wasPainting = false;
+    double lightningCooldown = 0.0;
 
     LARGE_INTEGER freq{}, lastTime{}, statsTimer{}, graphTimer{};
     QueryPerformanceFrequency(&freq);
@@ -67,45 +115,121 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         lastTime = now;
 
         if (frameDt > 0.035) frameDt = 0.035;
+        if (lightningCooldown > 0.0) lightningCooldown = std::max(0.0, lightningCooldown - frameDt);
 
         InputState in = window.consumeInput();
 
-        if (in.selectedSlot >= 1 && in.selectedSlot <= 11) {
-            hudState.selectedTool = static_cast<BrushTool>(in.selectedSlot);
+        if (in.selectedSlot >= 1 && in.selectedSlot <= kBrushToolCount) {
+            BrushTool req = static_cast<BrushTool>(in.selectedSlot);
+            if (hudState.mode == GameMode::Sandbox || getPuzzleInfo(hudState.currentLevel).budgets[in.selectedSlot] > 0) {
+                hudState.selectedTool = req;
+            }
         }
         if (in.wheelDelta != 0) {
             hudState.brushRadius = std::clamp(hudState.brushRadius + (in.wheelDelta > 0 ? 2 : -2), 1, 45);
         }
-        if (in.clearPressed) hudState.clearRequested = true;
+        if (in.clearPressed) {
+            if (hudState.mode == GameMode::Puzzle) hudState.resetLevelRequested = true;
+            else hudState.clearRequested = true;
+        }
+        if (in.resetPressed && hudState.mode == GameMode::Puzzle) hudState.resetLevelRequested = true;
         if (in.pausePressed) hudState.paused = !hudState.paused;
         if (in.toggleHudPressed) hudState.visible = !hudState.visible;
+        if (in.undoPressed) hudState.undoRequested = true;
+        if (in.redoPressed) hudState.redoRequested = true;
 
+        // Handle Mode / Level / Preset switches
+        if (hudState.loadPuzzleIndex >= 0) {
+            startPuzzle(hudState.loadPuzzleIndex);
+            hudState.loadPuzzleIndex = -1;
+        }
+        if (hudState.loadPresetIndex >= 0) {
+            startPreset(static_cast<SandboxPreset>(hudState.loadPresetIndex));
+            hudState.loadPresetIndex = -1;
+        }
+        if (hudState.resetLevelRequested) {
+            startPuzzle(hudState.currentLevel);
+            hudState.resetLevelRequested = false;
+        }
         if (hudState.clearRequested) {
+            pushUndo();
             world.clear();
             hudState.clearRequested = false;
         }
 
-        // Only paint when the cursor is over the simulation canvas, not the HUD
-        if (!hud.wantsMouse() && (in.leftDown || in.rightDown)) {
-            BrushTool activeTool = in.rightDown ? BrushTool::Eraser : hudState.selectedTool;
+        // Handle Undo / Redo
+        if (hudState.undoRequested) {
+            if (!undoStack.empty()) {
+                redoStack.push_back({ world.captureSnapshot(), hudState.budgets });
+                HistoryEntry prev = std::move(undoStack.back());
+                undoStack.pop_back();
+                world.restoreSnapshot(prev.world);
+                hudState.budgets = prev.budgets;
+                hudState.coreTriggered = world.isCoreTriggered();
+            }
+            hudState.undoRequested = false;
+        }
+        if (hudState.redoRequested) {
+            if (!redoStack.empty()) {
+                undoStack.push_back({ world.captureSnapshot(), hudState.budgets });
+                HistoryEntry next = std::move(redoStack.back());
+                redoStack.pop_back();
+                world.restoreSnapshot(next.world);
+                hudState.budgets = next.budgets;
+                hudState.coreTriggered = world.isCoreTriggered();
+            }
+            hudState.redoRequested = false;
+        }
 
-            if (activeTool == BrushTool::Lightning) {
-                world.castLightning(in.mouseX, in.mouseY);
-            } else {
+        hudState.canUndo = !undoStack.empty();
+        hudState.canRedo = !redoStack.empty();
+
+        // Painting & Tools
+        const bool isPuzzle = (hudState.mode == GameMode::Puzzle);
+        const bool wantsToAct = !hud.wantsMouse() && (in.leftDown || (in.rightDown && !isPuzzle));
+
+        if (wantsToAct) {
+            BrushTool activeTool = in.rightDown ? BrushTool::Eraser : hudState.selectedTool;
+            int toolIdx = static_cast<int>(activeTool);
+            int remaining = isPuzzle ? hudState.budgets[toolIdx] : -1;
+
+            if (!wasPainting && (!isPuzzle || remaining > 0)) {
+                pushUndo();
+                wasPainting = true;
+            }
+
+            if (activeTool == BrushTool::Swirl) {
+                world.applyVortex(in.mouseX, in.mouseY, hudState.brushRadius);
+            } else if (activeTool == BrushTool::Lightning) {
+                if (!isPuzzle) {
+                    world.castLightning(in.mouseX, in.mouseY);
+                } else if (remaining > 0 && lightningCooldown <= 0.0) {
+                    world.castLightning(in.mouseX, in.mouseY);
+                    --hudState.budgets[toolIdx];
+                    lightningCooldown = 0.22; // 1 clean strike per click
+                }
+            } else if (!isPuzzle || remaining > 0) {
                 Element elem = toolToElement(activeTool);
+                int spent = 0;
                 if (prevMouseX >= 0) {
-                    world.paintLine(prevMouseX, prevMouseY, in.mouseX, in.mouseY, hudState.brushRadius, elem);
+                    spent = world.paintLine(prevMouseX, prevMouseY, in.mouseX, in.mouseY, hudState.brushRadius, elem, remaining);
                 } else {
-                    world.paintCircle(in.mouseX, in.mouseY, hudState.brushRadius, elem);
+                    spent = world.paintCircle(in.mouseX, in.mouseY, hudState.brushRadius, elem, remaining);
+                }
+                if (isPuzzle) {
+                    hudState.budgets[toolIdx] = std::max(0, hudState.budgets[toolIdx] - spent);
                 }
             }
+
             prevMouseX = in.mouseX;
             prevMouseY = in.mouseY;
         } else {
             prevMouseX = -1;
             prevMouseY = -1;
+            wasPainting = false;
         }
 
+        // Fixed 120 Hz Physics Step
         if (hudState.paused) {
             accumulator = 0.0;
             if (hudState.stepOnce) {
@@ -124,10 +248,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
         }
 
+        hudState.coreTriggered = world.isCoreTriggered();
+
         world.render(buffer);
         if (!hud.wantsMouse()) {
-            BrushTool cursorTool = in.rightDown ? BrushTool::Eraser : hudState.selectedTool;
-            drawBrushRing(buffer, in.mouseX, in.mouseY, hudState.brushRadius, toolPreviewColor(cursorTool));
+            BrushTool cursorTool = (in.rightDown && !isPuzzle) ? BrushTool::Eraser : hudState.selectedTool;
+            drawBrushRing(buffer, in.mouseX, in.mouseY, hudState.brushRadius, toolPreviewColor(cursorTool), cursorTool == BrushTool::Swirl);
         }
 
         window.drawBuffer(buffer);
