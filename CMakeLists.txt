@@ -18,6 +18,7 @@ FetchContent_MakeAvailable(imgui)
 add_executable(sand-lab WIN32
         src/main.cpp
         src/sim/World.cpp
+        src/sim/Levels.cpp
         src/platform_win/Dx11Window.cpp
         src/ui/HudOverlay.cpp
         ${imgui_SOURCE_DIR}/imgui.cpp

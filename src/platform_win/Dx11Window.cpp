@@ -189,6 +189,9 @@ InputState Dx11Window::consumeInput() {
     input_.clearPressed = false;
     input_.pausePressed = false;
     input_.toggleHudPressed = false;
+    input_.undoPressed = false;
+    input_.redoPressed = false;
+    input_.resetPressed = false;
     return snapshot;
 }
 
@@ -291,22 +294,33 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             if (uiWantsMouse) return 0;
             self->input_.wheelDelta += GET_WHEEL_DELTA_WPARAM(wParam);
             return 0;
-        case WM_KEYDOWN:
+        case WM_KEYDOWN: {
             if (uiWantsKeyboard) return 0;
-            if (wParam >= '1' && wParam <= '9') {
-                self->input_.selectedSlot = static_cast<int>(wParam - '0');
-            } else if (wParam == '0') {
-                self->input_.selectedSlot = 10;
-            } else if (wParam == 'E') {
-                self->input_.selectedSlot = 11;
-            } else if (wParam == 'C') {
-                self->input_.clearPressed = true;
-            } else if (wParam == VK_SPACE) {
-                self->input_.pausePressed = true;
-            } else if (wParam == 'H' || wParam == VK_TAB) {
-                self->input_.toggleHudPressed = true;
+            const bool ctrlDown = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+
+            if (ctrlDown && wParam == 'Z') {
+                self->input_.undoPressed = true;
+            } else if (ctrlDown && wParam == 'Y') {
+                self->input_.redoPressed = true;
+            } else if (!ctrlDown) {
+                if (wParam >= '1' && wParam <= '9') {
+                    self->input_.selectedSlot = static_cast<int>(wParam - '0');
+                } else if (wParam == '0') {
+                    self->input_.selectedSlot = 10;
+                } else if (wParam == 'E') {
+                    self->input_.selectedSlot = 15;
+                } else if (wParam == 'C') {
+                    self->input_.clearPressed = true;
+                } else if (wParam == 'R') {
+                    self->input_.resetPressed = true;
+                } else if (wParam == VK_SPACE) {
+                    self->input_.pausePressed = true;
+                } else if (wParam == 'H' || wParam == VK_TAB) {
+                    self->input_.toggleHudPressed = true;
+                }
             }
             return 0;
+        }
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;

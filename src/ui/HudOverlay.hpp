@@ -11,15 +11,45 @@
 #include <d3d11.h>
 #include <array>
 #include "sim/Elements.hpp"
+#include "sim/Levels.hpp"
+
+enum class DockPosition : uint8_t {
+    Bottom = 0,
+    Top    = 1,
+    Left   = 2,
+    Right  = 3
+};
 
 struct HudState {
-    BrushTool selectedTool = BrushTool::Sand;
+    GameMode mode = GameMode::Puzzle;
+    int currentLevel = 0;
+    SandboxPreset currentPreset = SandboxPreset::VolcanoVsDam;
+
+    BrushTool selectedTool = BrushTool::Fire;
     int brushRadius = 8;
     bool paused = false;
     float timeScale = 1.0f;
+
+    DockPosition dock = DockPosition::Bottom;
+    bool showTelemetry = false;
+    bool soundEnabled = true;
+    bool showSettings = false;
+    bool showHelp = false;
+    bool visible = true;
+
+    std::array<int, kBrushToolCount + 1> budgets{};
+    bool coreTriggered = false;
+    bool canUndo = false;
+    bool canRedo = false;
+
+    // One-shot actions consumed by main.cpp
     bool stepOnce = false;
     bool clearRequested = false;
-    bool visible = true;
+    bool undoRequested = false;
+    bool redoRequested = false;
+    bool resetLevelRequested = false;
+    int loadPuzzleIndex = -1;
+    int loadPresetIndex = -1;
 };
 
 struct TelemetryData {
@@ -43,6 +73,12 @@ public:
 
 private:
     void applyObsidianGoldTheme();
+    void drawTopHeader(HudState& state, const TelemetryData& telemetry);
+    void drawToolBar(HudState& state);
+    void drawSettingsPopup(HudState& state);
+    void drawHelpPopup(HudState& state);
+    void drawTelemetryPopup(const HudState& state, const TelemetryData& telemetry);
+    void drawVictoryBanner(HudState& state);
 
     bool initialized_ = false;
     static constexpr int kHistorySize = 120;

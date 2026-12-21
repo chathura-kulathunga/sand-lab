@@ -18,10 +18,13 @@ struct InputState {
     bool leftDown = false;
     bool rightDown = false;
     int wheelDelta = 0;
-    int selectedSlot = 0; // 1..11 when pressed, 0 otherwise
+    int selectedSlot = 0; // 1..15 when pressed, 0 otherwise
     bool clearPressed = false;
     bool pausePressed = false;
     bool toggleHudPressed = false;
+    bool undoPressed = false;
+    bool redoPressed = false;
+    bool resetPressed = false;
 };
 
 class Dx11Window {
