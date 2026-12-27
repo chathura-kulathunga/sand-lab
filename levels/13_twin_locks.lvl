@@ -1,0 +1,34 @@
+theme: GoldenCitadel
+chapter: CH 5 // GOLDEN CITADEL
+title: 13: TWIN LOCKS
+objective: Divert the cooling waterfall, neutralize the acid circuit, and trigger the roof breach.
+hint: 1) Cap the water tap funnel with STONE. 2) Neutralize the acid trough with WATER. 3) Bridge METAL and ZAP the left antenna.
+default: Stone
+budget: Stone 1400
+budget: Water 2600
+budget: Metal 1200
+budget: Lightning 10
+bg: 490 120 610 184
+bg: 484 282 616 362
+rect: Metal 142 168 154 214
+rect: Metal 142 204 262 212
+rect: Armor 252 232 352 246
+rect: Armor 252 194 262 232
+rect: Armor 342 194 352 232
+rect: Armor 256 156 348 176
+rect: Acid 263 198 341 231
+rect: Metal 342 204 512 212
+rect: Armor 478 108 622 196
+rect: Empty 490 120 610 184
+rect: Lava 490 134 610 183
+rect: Stone 496 185 544 193
+rect: Gunpowder 496 194 544 214
+rect: Armor 386 108 414 118
+rect: WaterTap 394 119 406 124
+slope: Armor 394 218 488 246 4 8
+rect: Armor 472 270 628 374
+rect: Empty 484 282 616 362
+rect: Empty 496 268 544 284
+rect: Gunpowder 485 316 615 361
+core: 566 336
+shield: 458 104 632 378

@@ -1,0 +1,24 @@
+theme: BiolumeTrench
+chapter: CH 4 // BIOLUME TRENCH
+title: 10: SUBMERGED CONDUIT
+objective: An armor wall blocks the surface. Route high voltage through the deep-sea tunnel.
+hint: Draw a continuous METAL wire down from the left terminal, through the flooded bottom trench to the right conduit, then ZAP the left antenna.
+default: Metal
+budget: Metal 2800
+budget: Lightning 10
+budget: Stone 1000
+budget: Oil 1200
+bg: 518 258 638 358
+rect: Metal 154 144 166 196
+rect: Metal 154 188 266 196
+rect: Armor 366 110 390 272
+rect: Armor 196 280 514 372
+rect: Empty 210 274 504 358
+rect: Water 210 290 504 357
+rect: Metal 450 304 534 312
+rect: Armor 506 246 650 372
+rect: Empty 518 258 638 358
+rect: Metal 506 304 542 312
+rect: Gunpowder 519 304 637 357
+core: 586 328
+shield: 442 110 654 376

@@ -1,0 +1,22 @@
+theme: BiolumeTrench
+chapter: CH 4 // BIOLUME TRENCH
+title: 12: ABYSSAL SWIRL
+objective: No fire or acid! Use gravity physics to fling molten lava up onto the high chute.
+hint: Select SWIRL and hold just above-right of the lava pit to whip molten droplets UP and RIGHT onto the high chute!
+default: Swirl
+budget: Swirl -1
+budget: Stone 1200
+budget: Water 800
+budget: Sand 1000
+bg: 492 224 622 356
+rect: Armor 160 268 294 370
+rect: Empty 174 262 280 356
+rect: Lava 174 292 280 355
+rect: Armor 344 240 480 256
+rect: Armor 344 240 358 370
+rect: Armor 480 212 634 370
+rect: Empty 492 224 622 356
+rect: Empty 480 224 492 256
+rect: Gunpowder 493 298 621 355
+core: 564 328
+shield: 398 180 638 374

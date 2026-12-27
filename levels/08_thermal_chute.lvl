@@ -1,0 +1,28 @@
+theme: CrimsonCaldera
+chapter: CH 3 // CRIMSON CALDERA
+title: 08: THERMAL CHUTE
+objective: A water trap sits beneath the lava tank. Redirect the magma into the offset shaft.
+hint: 1) Build a sloped STONE ramp above the water trap aiming left into the open vault shaft. 2) Melt the lava tank's stone plug with ACID.
+default: Stone
+budget: Stone 1500
+budget: Acid 1600
+budget: Sand 1200
+budget: Water 800
+bg: 496 120 616 192
+bg: 262 286 422 364
+rect: Armor 484 108 628 204
+rect: Empty 496 120 616 192
+rect: Lava 496 134 616 191
+rect: Stone 484 160 495 191
+rect: Armor 466 192 496 204
+rect: Armor 466 182 472 192
+rect: Armor 442 236 512 266
+rect: Empty 450 234 504 256
+rect: Water 450 240 504 255
+rect: Armor 354 202 426 216
+rect: Armor 248 274 436 376
+rect: Empty 262 286 422 364
+rect: Empty 374 272 422 290
+rect: Gunpowder 263 320 421 363
+core: 304 338
+shield: 244 216 438 378

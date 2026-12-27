@@ -1,0 +1,21 @@
+theme: ObsidianVault
+chapter: CH 1 // OBSIDIAN VAULT
+title: 01: FLOODGATE FUSE
+objective: The dripping tap extinguishes the fuse. Divert the water, then ignite the vault.
+hint: Build an angled STONE roof above the fuse (under the tap) to deflect water left, then light the left wood tip with FIRE.
+default: Stone
+budget: Stone 1200
+budget: Fire 450
+budget: Sand 800
+bg: 374 272 514 362
+rect: Armor 360 258 528 376
+rect: Empty 374 272 514 362
+rect: Wood 410 256 438 274
+rect: Gunpowder 375 316 513 361
+core: 462 334
+rect: Armor 205 270 360 284
+rect: Wood 212 260 412 269
+rect: Gunpowder 310 254 410 259
+rect: Armor 284 112 312 122
+rect: WaterTap 292 123 304 128
+shield: 326 232 534 380

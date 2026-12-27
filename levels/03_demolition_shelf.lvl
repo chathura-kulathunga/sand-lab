@@ -1,0 +1,23 @@
+theme: ObsidianVault
+chapter: CH 1 // OBSIDIAN VAULT
+title: 03: DEMOLITION SHELF
+objective: No acid available! Breach the stone lava plug using a custom blast charge.
+hint: Build a small STONE shelf next to the brick plug on the lava tank's left wall, pile POWDER on it, and light with FIRE.
+default: Stone
+budget: Stone 1000
+budget: Gunpowder 1600
+budget: Fire 450
+budget: Water 800
+bg: 486 124 610 198
+bg: 322 286 464 364
+rect: Armor 474 112 622 210
+rect: Empty 486 124 610 198
+rect: Lava 486 138 610 197
+rect: Empty 474 156 485 196
+rect: Stone 477 156 485 196
+rect: Armor 308 272 478 376
+rect: Empty 322 286 464 364
+rect: Empty 408 270 462 290
+rect: Gunpowder 323 320 463 363
+core: 362 338
+shield: 302 246 484 380

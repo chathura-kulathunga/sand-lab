@@ -1,0 +1,22 @@
+theme: CrimsonCaldera
+chapter: CH 3 // CRIMSON CALDERA
+title: 07: OBSIDIAN BRIDGE
+objective: Oil burns instantly on raw lava. Forge a solid stone crust to carry fire across.
+hint: 1) Pour WATER over the lava cauldron to harden a flat stone crust. 2) Float OIL across to the right wood gate, then light with FIRE.
+default: Water
+budget: Water 4200
+budget: Oil 3000
+budget: Fire 450
+budget: Sand 1500
+bg: 330 226 626 360
+rect: Armor 156 286 232 374
+rect: Armor 156 360 636 374
+rect: Lava 233 294 498 359
+rect: Armor 330 210 636 226
+rect: Armor 622 226 636 374
+rect: Armor 499 286 514 360
+rect: Wood 499 254 513 285
+rect: Empty 514 226 621 359
+rect: Gunpowder 514 284 621 359
+core: 568 324
+shield: 398 206 640 376

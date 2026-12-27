@@ -1,0 +1,27 @@
+theme: JadeZen
+chapter: CH 2 // JADE ZEN GARDEN
+title: 04: LIVING FUSE
+objective: The garden vine is too short to reach the upper beam. Water it to grow a bridge.
+hint: 1) Pour ACID on the stone plug of the upper-left water tank so water splashes the vines. 2) Once grown up to the wood beam, light the left vine with FIRE.
+default: Acid
+budget: Acid 1400
+budget: Fire 450
+budget: Stone 900
+budget: Sand 900
+bg: 204 140 304 216
+bg: 344 214 466 356
+bg: 482 228 610 356
+rect: Armor 192 128 316 228
+rect: Empty 204 140 304 216
+rect: Water 204 148 304 215
+rect: Stone 305 186 316 215
+rect: Armor 316 215 344 228
+rect: Armor 308 356 474 370
+rect: Vine 314 342 444 355
+rect: Wood 378 296 484 308
+rect: Armor 470 216 622 370
+rect: Empty 482 228 610 356
+rect: Wood 470 294 482 312
+rect: Gunpowder 483 306 609 355
+core: 550 330
+shield: 348 212 626 374
