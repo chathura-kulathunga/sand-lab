@@ -1,0 +1,22 @@
+theme: JadeZen
+chapter: CH 2 // JADE ZEN GARDEN
+title: 05: RISING TIDE
+objective: The lotus pond is too low to carry fire to the temple gate. Raise it first.
+hint: 1) Pour WATER (or drop SAND) into the pond until it reaches the wood gate. 2) Float OIL across to the gate, then ignite with FIRE.
+default: Water
+budget: Water 6800
+budget: Oil 2800
+budget: Fire 450
+budget: Sand 3800
+bg: 320 236 624 360
+rect: Armor 184 272 636 374
+rect: Empty 198 265 512 360
+rect: Water 198 318 511 359
+rect: Armor 320 220 636 236
+rect: Armor 622 236 636 374
+rect: Armor 512 302 526 360
+rect: Wood 512 268 525 301
+rect: Empty 526 236 621 360
+rect: Gunpowder 526 286 621 359
+core: 574 326
+shield: 336 216 640 376

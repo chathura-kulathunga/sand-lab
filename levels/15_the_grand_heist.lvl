@@ -1,0 +1,37 @@
+theme: GoldenCitadel
+chapter: CH 5 // GOLDEN CITADEL
+title: 15: THE GRAND HEIST
+objective: No water or fire! Chain swirl, lava, a water release, and high voltage to crack the vault.
+hint: 1) SWIRL lava from the bottom-left pit onto the wood fuse. 2) Fire burns the water plug, neutralizing the acid below. 3) Bridge METAL and ZAP the antenna!
+default: Swirl
+budget: Swirl -1
+budget: Metal 1800
+budget: Lightning 10
+budget: Stone 1200
+bg: 352 148 434 212
+bg: 528 240 646 356
+rect: Armor 142 262 248 368
+rect: Empty 154 256 236 354
+rect: Lava 154 284 236 353
+rect: Armor 292 226 368 234
+rect: Wood 294 218 370 225
+rect: Armor 340 136 446 224
+rect: Empty 352 148 434 212
+rect: Water 352 154 434 211
+rect: Wood 370 213 414 224
+rect: Armor 342 256 378 270
+rect: Armor 406 256 444 270
+rect: Armor 340 318 446 332
+rect: Armor 340 282 350 318
+rect: Armor 436 282 446 318
+rect: Acid 351 284 435 317
+rect: Metal 272 264 284 304
+rect: Metal 272 294 350 302
+rect: Metal 436 294 548 302
+rect: Armor 516 228 658 368
+rect: Empty 528 240 646 356
+rect: Metal 516 294 552 302
+rect: Gunpowder 529 296 645 355
+core: 592 326
+shield: 342 132 448 272
+shield: 442 218 662 372

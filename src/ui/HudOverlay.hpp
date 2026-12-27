@@ -10,6 +10,8 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <array>
+#include <string>
+#include <unordered_set>
 #include "sim/Elements.hpp"
 #include "sim/Levels.hpp"
 
@@ -42,10 +44,12 @@ struct HudState {
     bool visible = true;
 
     std::array<int, kBrushToolCount + 1> budgets{};
-    std::array<bool, kPuzzleCount> completedLevels{};
+    std::unordered_set<std::string> clearedTitles;
     bool coreTriggered = false;
     bool canUndo = false;
     bool canRedo = false;
+    bool usingExternalLevels = false;
+    std::string devStatusMsg;
 
     // One-shot actions consumed by main.cpp
     bool stepOnce = false;
@@ -53,6 +57,8 @@ struct HudState {
     bool undoRequested = false;
     bool redoRequested = false;
     bool resetLevelRequested = false;
+    bool exportLevelsRequested = false;
+    bool reloadLevelsRequested = false;
     int loadPuzzleIndex = -1;
     int loadPresetIndex = -1;
     int requestedTheme = -1;

@@ -1,0 +1,25 @@
+theme: ObsidianVault
+chapter: CH 1 // OBSIDIAN VAULT
+title: 02: ACID SHORT
+objective: Acid blocks the circuit trough beneath the armor arch. Neutralize, bridge, and zap.
+hint: 1) Pour WATER into the green acid trough to neutralize it. 2) Connect the broken wire with METAL. 3) ZAP the left antenna.
+default: Water
+budget: Water 2600
+budget: Metal 1200
+budget: Lightning 10
+budget: Stone 800
+bg: 454 266 594 362
+rect: Armor 440 252 608 376
+rect: Empty 454 266 594 362
+rect: Gunpowder 455 312 593 361
+core: 524 332
+rect: Metal 156 178 168 224
+rect: Metal 156 214 278 222
+rect: Armor 268 240 376 256
+rect: Armor 268 200 278 240
+rect: Armor 366 200 376 240
+rect: Armor 272 162 372 184
+rect: Acid 279 205 365 239
+rect: Metal 366 214 526 222
+rect: Metal 518 222 526 322
+shield: 382 158 614 380

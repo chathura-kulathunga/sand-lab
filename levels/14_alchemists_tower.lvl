@@ -1,0 +1,29 @@
+theme: GoldenCitadel
+chapter: CH 5 // GOLDEN CITADEL
+title: 14: ALCHEMIST'S TOWER
+objective: Three stacked chambers guard the royal vault. Drain the moat to unleash the drop.
+hint: 1) Melt the left stone drain plug on Floor 2 with ACID so water empties. 2) Melt Floor 1's lava plug (or light Floor 2's wood hatch) to breach Floor 3.
+default: Acid
+budget: Acid 2000
+budget: Oil 2400
+budget: Fire 450
+budget: Stone 1000
+bg: 318 112 482 168
+bg: 318 204 482 262
+bg: 318 294 482 364
+rect: Armor 306 100 494 180
+rect: Empty 318 112 482 168
+rect: Lava 318 124 482 167
+rect: Stone 382 169 418 180
+rect: Armor 306 192 494 274
+rect: Empty 318 204 482 262
+rect: Water 318 222 482 261
+rect: Stone 306 232 317 261
+rect: Armor 284 262 316 274
+rect: Wood 382 263 418 274
+rect: Armor 306 282 494 376
+rect: Empty 318 294 482 364
+rect: Empty 382 275 418 296
+rect: Gunpowder 319 322 481 363
+core: 400 340
+shield: 308 276 492 378
