@@ -18,7 +18,7 @@ struct InputState {
     bool leftDown = false;
     bool rightDown = false;
     int wheelDelta = 0;
-    int selectedSlot = 0; // 1..15 when pressed, 0 otherwise
+    int selectedSlot = 0;
     bool clearPressed = false;
     bool pausePressed = false;
     bool toggleHudPressed = false;
@@ -34,7 +34,7 @@ public:
 
     bool isValid() const { return hwnd_ != nullptr && device_ != nullptr; }
     bool processMessages();
-    void drawBuffer(const PixelBuffer& buffer);
+    void drawBuffer(const PixelBuffer& buffer, int shakeX = 0, int shakeY = 0);
     void present();
     void setTitle(const std::wstring& title);
     InputState consumeInput();

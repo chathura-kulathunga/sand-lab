@@ -30,6 +30,9 @@ float4 PSMain(VSOut input) : SV_TARGET {
 
 Dx11Window::Dx11Window(int windowWidth, int windowHeight, int texWidth, int texHeight, const std::wstring& title)
     : texWidth_(texWidth), texHeight_(texHeight) {
+    // Enable crisp native resolution rendering on high-DPI displays
+    SetProcessDPIAware();
+
     HINSTANCE hInst = GetModuleHandleW(nullptr);
 
     WNDCLASSEXW wc{};
@@ -41,17 +44,29 @@ Dx11Window::Dx11Window(int windowWidth, int windowHeight, int texWidth, int texH
     wc.lpszClassName = L"SandLabWindowClass";
     RegisterClassExW(&wc);
 
-    RECT rect{ 0, 0, windowWidth, windowHeight };
+    RECT workArea{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
+    int maxW = std::max(800, static_cast<int>(workArea.right - workArea.left) - 40);
+    int maxH = std::max(500, static_cast<int>(workArea.bottom - workArea.top) - 60);
+
+    int targetW = std::min(windowWidth, maxW);
+    int targetH = std::min(windowHeight, maxH);
+
+    RECT rect{ 0, 0, targetW, targetH };
     AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+
+    int winW = rect.right - rect.left;
+    int winH = rect.bottom - rect.top;
+    int startX = workArea.left + std::max(0, static_cast<int>(workArea.right - workArea.left - winW) / 2);
+    int startY = workArea.top + std::max(0, static_cast<int>(workArea.bottom - workArea.top - winH) / 2);
 
     hwnd_ = CreateWindowExW(
         0,
         wc.lpszClassName,
         title.c_str(),
         WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, CW_USEDEFAULT,
-        rect.right - rect.left,
-        rect.bottom - rect.top,
+        startX, startY,
+        winW, winH,
         nullptr, nullptr, hInst, this
     );
 
@@ -130,14 +145,6 @@ bool Dx11Window::initD3D(int texWidth, int texHeight) {
     sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     device_->CreateSamplerState(&sd, &sampler_);
 
-    RECT clientRect{};
-    GetClientRect(hwnd_, &clientRect);
-    D3D11_VIEWPORT vp{};
-    vp.Width = static_cast<float>(clientRect.right - clientRect.left);
-    vp.Height = static_cast<float>(clientRect.bottom - clientRect.top);
-    vp.MaxDepth = 1.0f;
-    context_->RSSetViewports(1, &vp);
-
     return true;
 }
 
@@ -158,12 +165,6 @@ void Dx11Window::onResize(UINT width, UINT height) {
         device_->CreateRenderTargetView(backBuffer, nullptr, &rtv_);
         backBuffer->Release();
     }
-
-    D3D11_VIEWPORT vp{};
-    vp.Width = static_cast<float>(width);
-    vp.Height = static_cast<float>(height);
-    vp.MaxDepth = 1.0f;
-    context_->RSSetViewports(1, &vp);
 }
 
 void Dx11Window::updateMousePos(LPARAM lParam) {
@@ -205,7 +206,7 @@ bool Dx11Window::processMessages() {
     return true;
 }
 
-void Dx11Window::drawBuffer(const PixelBuffer& buffer) {
+void Dx11Window::drawBuffer(const PixelBuffer& buffer, int shakeX, int shakeY) {
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (SUCCEEDED(context_->Map(screenTex_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         const size_t rowBytes = static_cast<size_t>(buffer.width) * sizeof(uint32_t);
@@ -217,15 +218,20 @@ void Dx11Window::drawBuffer(const PixelBuffer& buffer) {
         context_->Unmap(screenTex_, 0);
     }
 
+    constexpr float kObsidian[4] = { 0.012f, 0.012f, 0.012f, 1.0f };
+    context_->OMSetRenderTargets(1, &rtv_, nullptr);
+    context_->ClearRenderTargetView(rtv_, kObsidian);
+
     RECT clientRect{};
     GetClientRect(hwnd_, &clientRect);
     D3D11_VIEWPORT vp{};
+    vp.TopLeftX = static_cast<float>(shakeX);
+    vp.TopLeftY = static_cast<float>(shakeY);
     vp.Width = static_cast<float>(std::max<LONG>(1, clientRect.right - clientRect.left));
     vp.Height = static_cast<float>(std::max<LONG>(1, clientRect.bottom - clientRect.top));
     vp.MaxDepth = 1.0f;
     context_->RSSetViewports(1, &vp);
 
-    context_->OMSetRenderTargets(1, &rtv_, nullptr);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context_->IASetInputLayout(nullptr);
     context_->VSSetShader(vs_, nullptr, 0);
@@ -233,6 +239,11 @@ void Dx11Window::drawBuffer(const PixelBuffer& buffer) {
     context_->PSSetShaderResources(0, 1, &screenSrv_);
     context_->PSSetSamplers(0, 1, &sampler_);
     context_->Draw(3, 0);
+
+    // Reset viewport to neutral before ImGui renders so the HUD never shakes
+    vp.TopLeftX = 0.0f;
+    vp.TopLeftY = 0.0f;
+    context_->RSSetViewports(1, &vp);
 }
 
 void Dx11Window::present() {
