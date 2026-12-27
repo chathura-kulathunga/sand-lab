@@ -18,14 +18,16 @@ enum class SandboxPreset : uint8_t {
 
 struct PuzzleLevelInfo {
     int id;
+    ThemeId theme;
+    const char* chapter;
     const char* title;
     const char* objective;
     const char* hint;
     BrushTool defaultTool;
-    std::array<int, kBrushToolCount + 1> budgets; // 0 = locked, >0 = pixel/strike budget
+    std::array<int, kBrushToolCount + 1> budgets; // 0 = locked, -1 = infinite, >0 = budget
 };
 
-constexpr int kPuzzleCount = 5;
+constexpr int kPuzzleCount = 15;
 
 const PuzzleLevelInfo& getPuzzleInfo(int levelIndex);
 void loadPuzzleLevel(World& world, int levelIndex);

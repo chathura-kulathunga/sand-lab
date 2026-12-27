@@ -5,6 +5,13 @@
 #include "sim/Elements.hpp"
 #include "core/PixelBuffer.hpp"
 
+struct RestrictedZone {
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+};
+
 struct WorldSnapshot {
     std::vector<Element> cells;
     std::vector<uint32_t> colors;
@@ -13,6 +20,8 @@ struct WorldSnapshot {
     std::vector<uint8_t> life;
     int particleCount = 0;
     bool coreTriggered = false;
+    int coreX = -1;
+    int coreY = -1;
 };
 
 class World {
@@ -20,22 +29,32 @@ public:
     World(int width, int height);
 
     void clear();
+    void setTheme(ThemeId theme);
+    ThemeId theme() const { return theme_; }
+
+    void addRestrictedZone(int x0, int y0, int x1, int y1);
+    bool isRestricted(int x, int y) const;
+
     void step();
     void render(PixelBuffer& buffer) const;
 
-    // Returns number of pixels actually placed (respects maxPixels budget if >= 0)
     int paintCircle(int cx, int cy, int radius, Element element, int maxPixels = -1);
     int paintLine(int x0, int y0, int x1, int y1, int radius, Element element, int maxPixels = -1);
-    void castLightning(int startX, int startY);
+    bool castLightning(int startX, int startY);
     void applyVortex(int cx, int cy, int radius);
 
-    // Direct builders for levels & playable presets
+    // Level & preset builders
     void fillRect(int x0, int y0, int x1, int y1, Element element, bool overwrite = true);
+    void fillBgRect(int x0, int y0, int x1, int y1);
     void fillCircleSolid(int cx, int cy, int radius, Element element, bool overwrite = true);
     void fillTriangle(int x0, int y0, int x1, int y1, int x2, int y2, Element element, bool overwrite = true);
+    void placeCoreEmblem(int cx, int cy);
 
     WorldSnapshot captureSnapshot() const;
     void restoreSnapshot(const WorldSnapshot& snap);
+
+    void decayShake(float dt);
+    void getShakeOffset(int& outX, int& outY);
 
     int width() const { return width_; }
     int height() const { return height_; }
@@ -51,6 +70,7 @@ private:
         return y * width_ + x;
     }
 
+    void fillThemeSky();
     uint32_t nextRand();
     void setCell(int idx, Element e, uint8_t life = 0, int8_t vx = 0, int8_t vy = 1);
     void clearCell(int idx);
@@ -79,13 +99,19 @@ private:
 
     int width_;
     int height_;
+    ThemeId theme_ = ThemeId::ObsidianVault;
     int particleCount_ = 0;
     bool coreTriggered_ = false;
+    int coreX_ = -1;
+    int coreY_ = -1;
+    float shakeIntensity_ = 0.0f;
     uint8_t tick_ = 1;
     uint32_t rngState_ = 0x9E3779B9u;
 
+    std::vector<RestrictedZone> restrictedZones_;
     std::vector<Element> cells_;
     std::vector<uint32_t> colors_;
+    std::vector<uint32_t> bgColors_;
     std::vector<uint8_t> updated_;
     std::vector<int8_t> vx_;
     std::vector<int8_t> vy_;

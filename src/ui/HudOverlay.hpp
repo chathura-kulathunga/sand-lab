@@ -13,6 +13,8 @@
 #include "sim/Elements.hpp"
 #include "sim/Levels.hpp"
 
+struct ImFont;
+
 enum class DockPosition : uint8_t {
     Bottom = 0,
     Top    = 1,
@@ -24,8 +26,9 @@ struct HudState {
     GameMode mode = GameMode::Puzzle;
     int currentLevel = 0;
     SandboxPreset currentPreset = SandboxPreset::VolcanoVsDam;
+    ThemeId currentTheme = ThemeId::ObsidianVault;
 
-    BrushTool selectedTool = BrushTool::Fire;
+    BrushTool selectedTool = BrushTool::Stone;
     int brushRadius = 8;
     bool paused = false;
     float timeScale = 1.0f;
@@ -35,9 +38,11 @@ struct HudState {
     bool soundEnabled = true;
     bool showSettings = false;
     bool showHelp = false;
+    bool showLevelSelect = false;
     bool visible = true;
 
     std::array<int, kBrushToolCount + 1> budgets{};
+    std::array<bool, kPuzzleCount> completedLevels{};
     bool coreTriggered = false;
     bool canUndo = false;
     bool canRedo = false;
@@ -50,6 +55,7 @@ struct HudState {
     bool resetLevelRequested = false;
     int loadPuzzleIndex = -1;
     int loadPresetIndex = -1;
+    int requestedTheme = -1;
 };
 
 struct TelemetryData {
@@ -72,15 +78,22 @@ public:
     bool wantsMouse() const;
 
 private:
+    void loadCrispFonts(HWND hwnd);
     void applyObsidianGoldTheme();
     void drawTopHeader(HudState& state, const TelemetryData& telemetry);
     void drawToolBar(HudState& state);
+    void drawLevelSelectPopup(HudState& state);
     void drawSettingsPopup(HudState& state);
     void drawHelpPopup(HudState& state);
     void drawTelemetryPopup(const HudState& state, const TelemetryData& telemetry);
     void drawVictoryBanner(HudState& state);
 
     bool initialized_ = false;
+    float uiScale_ = 1.0f;
+    ImFont* uiFont_ = nullptr;
+    ImFont* titleFont_ = nullptr;
+    ImFont* smallFont_ = nullptr;
+
     static constexpr int kHistorySize = 120;
     std::array<float, kHistorySize> hzHistory_{};
     std::array<float, kHistorySize> particleHistory_{};

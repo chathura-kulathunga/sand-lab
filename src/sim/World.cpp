@@ -3,8 +3,6 @@
 #include <cmath>
 
 namespace {
-    constexpr uint32_t kBgColor = 0xFF030303u;
-
     inline bool isLiquid(Element e) {
         return e == Element::Water || e == Element::Acid || e == Element::Lava || e == Element::Oil;
     }
@@ -13,7 +11,7 @@ namespace {
         return e == Element::Fire || e == Element::Smoke;
     }
 
-    inline bool isMovableByVortex(Element e) {
+    inline bool isMovableByForce(Element e) {
         return e == Element::Sand || e == Element::Water || e == Element::Oil ||
                e == Element::Gunpowder || e == Element::Acid || e == Element::Lava ||
                e == Element::Fire || e == Element::Smoke || e == Element::Spark;
@@ -55,17 +53,58 @@ namespace {
             }
         }
     }
+
+    inline void tintPixel(uint32_t& pixel, int addR, int addG, int addB) {
+        int r = clampU8((pixel & 0xFF) + addR);
+        int g = clampU8(((pixel >> 8) & 0xFF) + addG);
+        int b = clampU8(((pixel >> 16) & 0xFF) + addB);
+        pixel = PixelBuffer::packColor(static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b));
+    }
 }
 
 World::World(int width, int height)
     : width_(width),
       height_(height),
       cells_(static_cast<size_t>(width) * height, Element::Empty),
-      colors_(static_cast<size_t>(width) * height, kBgColor),
+      colors_(static_cast<size_t>(width) * height, 0xFF040508u),
+      bgColors_(static_cast<size_t>(width) * height, 0xFF040508u),
       updated_(static_cast<size_t>(width) * height, 0),
       vx_(static_cast<size_t>(width) * height, 0),
       vy_(static_cast<size_t>(width) * height, 1),
-      life_(static_cast<size_t>(width) * height, 0) {}
+      life_(static_cast<size_t>(width) * height, 0) {
+    fillThemeSky();
+}
+
+void World::fillThemeSky() {
+    for (int y = 0; y < height_; ++y) {
+        for (int x = 0; x < width_; ++x) {
+            bgColors_[index(x, y)] = makeThemeSkyColor(theme_, x, y, height_);
+        }
+    }
+}
+
+void World::setTheme(ThemeId theme) {
+    theme_ = theme;
+    fillThemeSky();
+}
+
+void World::addRestrictedZone(int x0, int y0, int x1, int y1) {
+    RestrictedZone z{};
+    z.x0 = std::clamp(std::min(x0, x1), 0, width_ - 1);
+    z.y0 = std::clamp(std::min(y0, y1), 0, height_ - 1);
+    z.x1 = std::clamp(std::max(x0, x1), 0, width_ - 1);
+    z.y1 = std::clamp(std::max(y0, y1), 0, height_ - 1);
+    restrictedZones_.push_back(z);
+}
+
+bool World::isRestricted(int x, int y) const {
+    for (const auto& z : restrictedZones_) {
+        if (x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1) {
+            return true;
+        }
+    }
+    return false;
+}
 
 uint32_t World::nextRand() {
     uint32_t x = rngState_;
@@ -78,13 +117,18 @@ uint32_t World::nextRand() {
 
 void World::clear() {
     std::fill(cells_.begin(), cells_.end(), Element::Empty);
-    std::fill(colors_.begin(), colors_.end(), kBgColor);
     std::fill(updated_.begin(), updated_.end(), 0);
     std::fill(vx_.begin(), vx_.end(), 0);
     std::fill(vy_.begin(), vy_.end(), 1);
     std::fill(life_.begin(), life_.end(), 0);
+    restrictedZones_.clear();
+    fillThemeSky();
+    colors_ = bgColors_;
     particleCount_ = 0;
     coreTriggered_ = false;
+    coreX_ = -1;
+    coreY_ = -1;
+    shakeIntensity_ = 0.0f;
 }
 
 WorldSnapshot World::captureSnapshot() const {
@@ -96,6 +140,8 @@ WorldSnapshot World::captureSnapshot() const {
     snap.life = life_;
     snap.particleCount = particleCount_;
     snap.coreTriggered = coreTriggered_;
+    snap.coreX = coreX_;
+    snap.coreY = coreY_;
     return snap;
 }
 
@@ -108,7 +154,32 @@ void World::restoreSnapshot(const WorldSnapshot& snap) {
     life_ = snap.life;
     particleCount_ = snap.particleCount;
     coreTriggered_ = snap.coreTriggered;
+    coreX_ = snap.coreX;
+    coreY_ = snap.coreY;
+    shakeIntensity_ = 0.0f;
     std::fill(updated_.begin(), updated_.end(), 0);
+}
+
+void World::decayShake(float dt) {
+    if (shakeIntensity_ > 0.0f) {
+        shakeIntensity_ = std::max(0.0f, shakeIntensity_ - dt * 28.0f);
+    }
+}
+
+void World::getShakeOffset(int& outX, int& outY) {
+    if (shakeIntensity_ < 0.4f) {
+        outX = 0;
+        outY = 0;
+        return;
+    }
+    int mag = static_cast<int>(std::lround(shakeIntensity_));
+    if (mag < 1) {
+        outX = 0;
+        outY = 0;
+        return;
+    }
+    outX = static_cast<int>(nextRand() % (mag * 2 + 1)) - mag;
+    outY = static_cast<int>(nextRand() % (mag * 2 + 1)) - mag;
 }
 
 void World::setCell(int idx, Element e, uint8_t life, int8_t vx, int8_t vy) {
@@ -117,8 +188,10 @@ void World::setCell(int idx, Element e, uint8_t life, int8_t vx, int8_t vy) {
     } else if (cells_[idx] != Element::Empty && e == Element::Empty) {
         --particleCount_;
     }
+    int x = idx % width_;
+    int y = idx / width_;
     cells_[idx] = e;
-    colors_[idx] = (e == Element::Empty) ? kBgColor : makeParticleColor(e, nextRand());
+    colors_[idx] = (e == Element::Empty) ? bgColors_[idx] : makeTexturedColor(e, x, y, nextRand(), theme_);
     updated_[idx] = tick_;
     vx_[idx] = vx;
     vy_[idx] = vy;
@@ -137,6 +210,19 @@ void World::swapCells(int idxA, int idxB) {
     std::swap(life_[idxA], life_[idxB]);
     updated_[idxA] = tick_;
     updated_[idxB] = tick_;
+}
+
+void World::fillBgRect(int x0, int y0, int x1, int y1) {
+    int minX = std::clamp(std::min(x0, x1), 0, width_ - 1);
+    int maxX = std::clamp(std::max(x0, x1), 0, width_ - 1);
+    int minY = std::clamp(std::min(y0, y1), 0, height_ - 1);
+    int maxY = std::clamp(std::max(y0, y1), 0, height_ - 1);
+
+    for (int y = minY; y <= maxY; ++y) {
+        for (int x = minX; x <= maxX; ++x) {
+            bgColors_[index(x, y)] = makeBunkerWallColor(theme_, x, y);
+        }
+    }
 }
 
 void World::fillRect(int x0, int y0, int x1, int y1, Element element, bool overwrite) {
@@ -198,6 +284,34 @@ void World::fillTriangle(int x0, int y0, int x1, int y1, int x2, int y2, Element
     }
 }
 
+void World::placeCoreEmblem(int cx, int cy) {
+    coreX_ = cx;
+    coreY_ = cy;
+    constexpr int kRadius = 18;
+    const int r2 = kRadius * kRadius;
+
+    for (int dy = -kRadius; dy <= kRadius; ++dy) {
+        int y = cy + dy;
+        if (y < 0 || y >= height_) continue;
+        for (int dx = -kRadius; dx <= kRadius; ++dx) {
+            int d2 = dx * dx + dy * dy;
+            if (d2 > r2) continue;
+            int x = cx + dx;
+            if (x < 0 || x >= width_) continue;
+
+            float dist = std::sqrt(static_cast<float>(d2));
+            bool center = (dist <= 6.5f);
+            bool outerRing = (dist >= 13.0f && dist <= 16.5f);
+            bool spokeAxis = (std::abs(dx) <= 1 || std::abs(dy) <= 1);
+            bool spokeDiag = (std::abs(std::abs(dx) - std::abs(dy)) <= 1);
+
+            if (center || outerRing || spokeAxis || spokeDiag) {
+                setCell(index(x, y), Element::Core, 0, 0, 0);
+            }
+        }
+    }
+}
+
 int World::paintCircle(int cx, int cy, int radius, Element element, int maxPixels) {
     if (maxPixels == 0) return 0;
 
@@ -215,6 +329,7 @@ int World::paintCircle(int cx, int cy, int radius, Element element, int maxPixel
             int x = cx + dx;
             int y = cy + dy;
             if (!inBounds(x, y)) continue;
+            if (isRestricted(x, y)) continue; // Anti-cheat shield clip
 
             if (skipChance > 0 && radius > 2 && static_cast<int>(nextRand() % 100) < skipChance) {
                 continue;
@@ -222,8 +337,7 @@ int World::paintCircle(int cx, int cy, int radius, Element element, int maxPixel
 
             int idx = index(x, y);
             if (element == Element::Empty) {
-                // Never erase Gold Core in puzzles
-                if (cells_[idx] != Element::Empty && cells_[idx] != Element::Core) {
+                if (cells_[idx] != Element::Empty && cells_[idx] != Element::Core && cells_[idx] != Element::Armor) {
                     clearCell(idx);
                     ++placed;
                 }
@@ -263,7 +377,7 @@ int World::paintLine(int x0, int y0, int x1, int y1, int radius, Element element
 }
 
 void World::applyVortex(int cx, int cy, int radius) {
-    const int pullR = std::max(28, radius * 2 + 20);
+    const int pullR = std::max(30, radius * 2 + 22);
     const int r2 = pullR * pullR;
 
     for (int dy = -pullR; dy <= pullR; ++dy) {
@@ -274,22 +388,22 @@ void World::applyVortex(int cx, int cy, int radius) {
             if (d2 > r2 || d2 < 9) continue;
             int x = cx + dx;
             if (x < 0 || x >= width_) continue;
+            if (isRestricted(x, y)) continue;
 
             int idx = index(x, y);
-            if (!isMovableByVortex(cells_[idx])) continue;
-            if ((nextRand() % 100) < 35) continue;
+            if (!isMovableByForce(cells_[idx])) continue;
+            if ((nextRand() % 100) < 32) continue;
 
             float dist = std::sqrt(static_cast<float>(d2));
             float nx = static_cast<float>(dx) / dist;
             float ny = static_cast<float>(dy) / dist;
 
-            // Swirl tangentially + pull inward toward orbit
-            float swirlX = -ny * 3.8f - nx * 1.4f;
-            float swirlY =  nx * 3.8f - ny * 1.4f;
+            float swirlX = -ny * 4.0f - nx * 1.5f;
+            float swirlY =  nx * 4.0f - ny * 1.5f;
 
             int tx = x + static_cast<int>(std::lround(swirlX));
             int ty = y + static_cast<int>(std::lround(swirlY));
-            if (!inBounds(tx, ty)) continue;
+            if (!inBounds(tx, ty) || isRestricted(tx, ty)) continue;
 
             int tIdx = index(tx, ty);
             if (cells_[tIdx] == Element::Empty || isGas(cells_[tIdx])) {
@@ -310,32 +424,42 @@ void World::energizeMetal(int x, int y) {
 void World::triggerCoreVictory(int cx, int cy) {
     if (coreTriggered_) return;
     coreTriggered_ = true;
+    shakeIntensity_ = std::max(shakeIntensity_, 9.0f);
 
-    // Golden victory spark burst
-    for (int i = 0; i < 90; ++i) {
-        int sx = cx + static_cast<int>(nextRand() % 21) - 10;
-        int sy = cy + static_cast<int>(nextRand() % 21) - 10;
+    for (int i = 0; i < 120; ++i) {
+        int sx = cx + static_cast<int>(nextRand() % 29) - 14;
+        int sy = cy + static_cast<int>(nextRand() % 29) - 14;
         if (!inBounds(sx, sy)) continue;
         int sIdx = index(sx, sy);
         if (cells_[sIdx] == Element::Empty || isGas(cells_[sIdx]) || cells_[sIdx] == Element::Core) {
-            int8_t svx = static_cast<int8_t>((nextRand() % 13) - 6);
-            int8_t svy = static_cast<int8_t>(-2 - (nextRand() % 7));
-            setCell(sIdx, Element::Spark, static_cast<uint8_t>(35 + (nextRand() % 35)), svx, svy);
-            colors_[sIdx] = PixelBuffer::packColor(255, 220, 85);
+            int8_t svx = static_cast<int8_t>((nextRand() % 15) - 7);
+            int8_t svy = static_cast<int8_t>(-2 - (nextRand() % 8));
+            setCell(sIdx, Element::Spark, static_cast<uint8_t>(38 + (nextRand() % 38)), svx, svy);
+            colors_[sIdx] = PixelBuffer::packColor(255, 224, 92);
         }
     }
 }
 
-void World::castLightning(int startX, int startY) {
+bool World::castLightning(int startX, int startY) {
+    if (!inBounds(startX, startY) || isRestricted(startX, startY)) {
+        return false; // Shield blocks direct zap (does not waste budget)
+    }
+
+    shakeIntensity_ = std::max(shakeIntensity_, 3.5f);
     int bolts = 2;
     for (int b = 0; b < bolts; ++b) {
         int x = startX + static_cast<int>(nextRand() % 7) - 3;
         int y = startY;
         int drift = static_cast<int>(nextRand() % 3) - 1;
-        int maxSteps = 130 + static_cast<int>(nextRand() % 60);
+        int maxSteps = 140 + static_cast<int>(nextRand() % 60);
 
         for (int step = 0; step < maxSteps; ++step) {
             if (!inBounds(x, y)) break;
+            // Air-bolt cannot pierce into a shielded zone from above
+            if (isRestricted(x, y)) {
+                break;
+            }
+
             int idx = index(x, y);
             Element hit = cells_[idx];
 
@@ -349,7 +473,7 @@ void World::castLightning(int startX, int startY) {
                 triggerCoreVictory(x, y);
                 break;
             } else if (hit == Element::Gunpowder) {
-                explode(x, y, 18);
+                explode(x, y, 20);
                 break;
             } else if (hit == Element::Wood || hit == Element::Vine || hit == Element::Oil) {
                 setCell(idx, Element::Fire, 65, 0, -1);
@@ -361,13 +485,14 @@ void World::castLightning(int startX, int startY) {
                 setCell(idx, Element::Stone, 0, 0, 0);
                 break;
             } else {
-                for (int s = 0; s < 4; ++s) {
+                // Armor, Stone, Lava: bounce harmless sparks
+                for (int s = 0; s < 5; ++s) {
                     int sx = x + static_cast<int>(nextRand() % 5) - 2;
                     int sy = y - 1 - static_cast<int>(nextRand() % 3);
-                    if (inBounds(sx, sy) && cells_[index(sx, sy)] == Element::Empty) {
+                    if (inBounds(sx, sy) && !isRestricted(sx, sy) && cells_[index(sx, sy)] == Element::Empty) {
                         int8_t svx = static_cast<int8_t>((nextRand() % 9) - 4);
                         int8_t svy = static_cast<int8_t>(-2 - (nextRand() % 4));
-                        setCell(index(sx, sy), Element::Spark, 18, svx, svy);
+                        setCell(index(sx, sy), Element::Spark, 16, svx, svy);
                     }
                 }
                 break;
@@ -380,9 +505,12 @@ void World::castLightning(int startX, int startY) {
             y += 1;
         }
     }
+    return true;
 }
 
 void World::explode(int cx, int cy, int radius) {
+    shakeIntensity_ = std::min(12.0f, std::max(shakeIntensity_, radius * 0.36f));
+
     const int r2 = radius * radius;
     const int innerR2 = (radius * radius) / 3;
 
@@ -402,33 +530,58 @@ void World::explode(int cx, int cy, int radius) {
                 triggerCoreVictory(x, y);
                 continue;
             }
-            if (e == Element::Metal || e == Element::WaterTap || e == Element::LavaTap) continue;
+            if (e == Element::Armor || e == Element::Metal || e == Element::WaterTap || e == Element::LavaTap) continue;
             if (e == Element::Stone && d2 > innerR2) continue;
 
-            if (e == Element::Gunpowder && (dx != 0 || dy != 0) && (nextRand() % 100) < 35) {
+            if (e == Element::Gunpowder && (dx != 0 || dy != 0) && (nextRand() % 100) < 38) {
                 setCell(idx, Element::Fire, 35, 0, -1);
                 continue;
             }
 
             uint32_t roll = nextRand() % 100;
             if (d2 <= innerR2) {
-                if (roll < 75) {
-                    setCell(idx, Element::Fire, static_cast<uint8_t>(22 + (nextRand() % 28)), 0, -1);
+                if (roll < 78) {
+                    setCell(idx, Element::Fire, static_cast<uint8_t>(24 + (nextRand() % 28)), 0, -1);
                 } else {
                     clearCell(idx);
                 }
             } else {
-                if (roll < 18) {
-                    int8_t svx = static_cast<int8_t>(std::clamp(dx / 2 + static_cast<int>(nextRand() % 5) - 2, -8, 8));
-                    int8_t svy = static_cast<int8_t>(std::clamp(dy / 2 - 3, -9, 6));
-                    setCell(idx, Element::Spark, static_cast<uint8_t>(24 + (nextRand() % 30)), svx, svy);
-                } else if (roll < 42) {
-                    setCell(idx, Element::Fire, static_cast<uint8_t>(16 + (nextRand() % 22)), 0, -1);
-                } else if (roll < 65) {
-                    setCell(idx, Element::Smoke, static_cast<uint8_t>(45 + (nextRand() % 45)), 0, -1);
+                if (roll < 20) {
+                    int8_t svx = static_cast<int8_t>(std::clamp(dx / 2 + static_cast<int>(nextRand() % 5) - 2, -9, 9));
+                    int8_t svy = static_cast<int8_t>(std::clamp(dy / 2 - 4, -9, 6));
+                    setCell(idx, Element::Spark, static_cast<uint8_t>(26 + (nextRand() % 32)), svx, svy);
+                } else if (roll < 44) {
+                    setCell(idx, Element::Fire, static_cast<uint8_t>(18 + (nextRand() % 22)), 0, -1);
+                } else if (roll < 68) {
+                    setCell(idx, Element::Smoke, static_cast<uint8_t>(48 + (nextRand() % 48)), 0, -1);
                 } else {
                     clearCell(idx);
                 }
+            }
+        }
+    }
+
+    // Physical shockwave fling
+    const int shockR = radius + 14;
+    const int shockR2 = shockR * shockR;
+    for (int dy = -shockR; dy <= shockR; ++dy) {
+        int y = cy + dy;
+        if (y < 0 || y >= height_) continue;
+        for (int dx = -shockR; dx <= shockR; ++dx) {
+            int d2 = dx * dx + dy * dy;
+            if (d2 <= r2 || d2 > shockR2) continue;
+            int x = cx + dx;
+            if (x < 0 || x >= width_) continue;
+
+            int idx = index(x, y);
+            if (!isMovableByForce(cells_[idx])) continue;
+            if ((nextRand() % 100) < 55) continue;
+
+            float dist = std::sqrt(static_cast<float>(d2));
+            int tx = x + static_cast<int>(std::lround((dx / dist) * 6.0f));
+            int ty = y + static_cast<int>(std::lround((dy / dist) * 6.0f - 2.5f));
+            if (inBounds(tx, ty) && cells_[index(tx, ty)] == Element::Empty) {
+                swapCells(idx, index(tx, ty));
             }
         }
     }
@@ -589,7 +742,6 @@ void World::updateGunpowder(int x, int y) {
 void World::updateWater(int x, int y) {
     int idx = index(x, y);
 
-    // Water is denser than Oil, so it sinks beneath Oil
     auto canFlowInto = [](Element target) {
         return target == Element::Empty || isGas(target) || target == Element::Oil;
     };
@@ -671,7 +823,6 @@ void World::updateWater(int x, int y) {
 void World::updateOil(int x, int y) {
     int idx = index(x, y);
 
-    // Highly flammable on contact with Fire, Lava, Spark, or Charge
     const int nxOff[4] = { 0, 0, -1, 1 };
     const int nyOff[4] = { -1, 1, 0, 0 };
     for (int k = 0; k < 4; ++k) {
@@ -681,7 +832,6 @@ void World::updateOil(int x, int y) {
         Element ne = cells_[index(nx, ny)];
         if (ne == Element::Fire || ne == Element::Lava || ne == Element::Spark || ne == Element::Charge) {
             setCell(idx, Element::Fire, static_cast<uint8_t>(52 + (nextRand() % 30)), 0, -1);
-            // Ignite adjacent oil quickly so flames race across slicks
             if (y > 0 && cells_[index(x, y - 1)] == Element::Empty) {
                 setCell(index(x, y - 1), Element::Fire, 36, 0, -1);
             }
@@ -689,7 +839,6 @@ void World::updateOil(int x, int y) {
         }
     }
 
-    // Rise up if trapped under Water
     if (y > 0 && cells_[index(x, y - 1)] == Element::Water) {
         swapCells(idx, index(x, y - 1));
         return;
@@ -736,7 +885,6 @@ void World::updateOil(int x, int y) {
         }
     }
 
-    // Spread widely across water or flat surfaces
     for (int attempt = 0; attempt < 2; ++attempt) {
         int stepDir = (attempt == 0) ? d : -d;
         int bestX = curX;
@@ -767,17 +915,15 @@ void World::updateVine(int x, int y) {
         Element ne = cells_[nIdx];
 
         if (ne == Element::Fire || ne == Element::Lava || ne == Element::Spark) {
-            if ((nextRand() % 100) < 28) {
-                setCell(idx, Element::Fire, static_cast<uint8_t>(45 + (nextRand() % 30)), 0, -1);
+            if ((nextRand() % 100) < 30) {
+                setCell(idx, Element::Fire, static_cast<uint8_t>(48 + (nextRand() % 30)), 0, -1);
                 return;
             }
         } else if (ne == Element::Water) {
-            // Drink water to grow lush vines organically
-            if ((nextRand() % 100) < 7) {
+            if ((nextRand() % 100) < 9) {
                 setCell(nIdx, Element::Vine, 0, 0, 0);
-                // Sprout a tendril upward/sideways into empty space
                 int gx = x + static_cast<int>(nextRand() % 3) - 1;
-                int gy = y + ((nextRand() % 100) < 70 ? -1 : 0);
+                int gy = y + ((nextRand() % 100) < 75 ? -1 : 0);
                 if (inBounds(gx, gy) && cells_[index(gx, gy)] == Element::Empty) {
                     setCell(index(gx, gy), Element::Vine, 0, 0, 0);
                 }
@@ -803,6 +949,8 @@ void World::updateAcid(int x, int y) {
         if (target == Element::Core) {
             triggerCoreVictory(nx, ny);
             return;
+        } else if (target == Element::Armor) {
+            continue; // Armor is 100% acid-proof
         } else if (target == Element::Water) {
             if ((nextRand() % 100) < 25) {
                 setCell(idx, Element::Water, 0, 0, 1);
@@ -814,7 +962,7 @@ void World::updateAcid(int x, int y) {
                                   (target == Element::Stone) ? 6 : 16;
             if ((nextRand() % 100) < meltChance) {
                 setCell(nIdx, Element::Smoke, 35, 0, -1);
-                colors_[nIdx] = PixelBuffer::packColor(90, 210, 110);
+                colors_[nIdx] = PixelBuffer::packColor(90, 215, 112);
                 clearCell(idx);
                 return;
             }
@@ -993,11 +1141,11 @@ void World::updateFire(int x, int y) {
 
     uint8_t l = life_[idx];
     if (l > 35) {
-        colors_[idx] = PixelBuffer::packColor(255, 235, 130);
+        colors_[idx] = PixelBuffer::packColor(255, 238, 138);
     } else if (l > 16) {
-        colors_[idx] = PixelBuffer::packColor(255, static_cast<uint8_t>(85 + l * 4), 20);
+        colors_[idx] = PixelBuffer::packColor(255, static_cast<uint8_t>(88 + l * 4), 20);
     } else {
-        colors_[idx] = PixelBuffer::packColor(static_cast<uint8_t>(140 + l * 6), 25, 10);
+        colors_[idx] = PixelBuffer::packColor(static_cast<uint8_t>(145 + l * 6), 28, 10);
     }
 
     const int nxOff[4] = { 0, 0, -1, 1 };
@@ -1017,8 +1165,8 @@ void World::updateFire(int x, int y) {
             return;
         } else if (ne == Element::Oil) {
             setCell(nIdx, Element::Fire, static_cast<uint8_t>(55 + (nextRand() % 28)), 0, -1);
-        } else if (ne == Element::Vine && (nextRand() % 100) < 22) {
-            setCell(nIdx, Element::Fire, static_cast<uint8_t>(48 + (nextRand() % 25)), 0, -1);
+        } else if (ne == Element::Vine && (nextRand() % 100) < 25) {
+            setCell(nIdx, Element::Fire, static_cast<uint8_t>(50 + (nextRand() % 25)), 0, -1);
         } else if (ne == Element::Wood && (nextRand() % 100) < 6) {
             setCell(nIdx, Element::Fire, static_cast<uint8_t>(60 + (nextRand() % 35)), 0, -1);
         } else if (ne == Element::Water) {
@@ -1046,8 +1194,8 @@ void World::updateSmoke(int x, int y) {
     }
     --life_[idx];
 
-    uint8_t shade = static_cast<uint8_t>(22 + std::min<int>(55, life_[idx]));
-    colors_[idx] = PixelBuffer::packColor(shade, shade, static_cast<uint8_t>(shade + 4));
+    uint8_t shade = static_cast<uint8_t>(26 + std::min<int>(58, life_[idx]));
+    colors_[idx] = PixelBuffer::packColor(shade, shade, static_cast<uint8_t>(shade + 5));
 
     int wiggle = static_cast<int>(nextRand() % 3) - 1;
     int tx = x + wiggle;
@@ -1228,13 +1376,35 @@ void World::updateCharge(int x, int y) {
 void World::updateCore(int x, int y) {
     int idx = index(x, y);
 
-    // Subtle golden pulse animation
-    int pulse = static_cast<int>(std::sin((tick_ + x + y) * 0.14f) * 25.0f);
-    colors_[idx] = PixelBuffer::packColor(
-        255,
-        clampU8(205 + pulse),
-        clampU8(65 + pulse / 2)
-    );
+    if (coreX_ >= 0) {
+        int dx = x - coreX_;
+        int dy = y - coreY_;
+        float dist = std::sqrt(static_cast<float>(dx * dx + dy * dy));
+        float wave = std::sin(tick_ * 0.14f - dist * 0.42f);
+
+        if (dist <= 4.0f) {
+            colors_[idx] = PixelBuffer::packColor(
+                255,
+                clampU8(242 + static_cast<int>(wave * 12)),
+                clampU8(178 + static_cast<int>(wave * 40))
+            );
+        } else if (dist >= 13.0f) {
+            colors_[idx] = PixelBuffer::packColor(
+                clampU8(224 + static_cast<int>(wave * 24)),
+                clampU8(176 + static_cast<int>(wave * 24)),
+                clampU8(42 + static_cast<int>(wave * 18))
+            );
+        } else {
+            colors_[idx] = PixelBuffer::packColor(
+                255,
+                clampU8(204 + static_cast<int>(wave * 32)),
+                clampU8(74 + static_cast<int>(wave * 28))
+            );
+        }
+    } else {
+        int pulse = static_cast<int>(std::sin((tick_ + x + y) * 0.14f) * 25.0f);
+        colors_[idx] = PixelBuffer::packColor(255, clampU8(205 + pulse), clampU8(65 + pulse / 2));
+    }
 
     if (coreTriggered_) return;
 
@@ -1263,34 +1433,54 @@ void World::updateWaterTap(int x, int y) {
 
 void World::updateLavaTap(int x, int y) {
     if ((tick_ & 3) != 0) return;
-    // Erupt upward if open above (volcano crater), otherwise drip downward
-    if (y > 0 && cells_[index(x, y - 1)] == Element::Empty && (nextRand() % 100) < 40) {
+    // If open below (pipe nozzle), drip downward; if open above (volcano crater), erupt upward
+    if (y + 1 < height_ && cells_[index(x, y + 1)] == Element::Empty && (nextRand() % 100) < 42) {
+        int8_t d = (nextRand() & 1) ? 1 : -1;
+        setCell(index(x, y + 1), Element::Lava, 235, d, 1);
+    } else if (y > 0 && cells_[index(x, y - 1)] == Element::Empty && (nextRand() % 100) < 42) {
         int8_t d = (nextRand() & 1) ? 1 : -1;
         setCell(index(x, y - 1), Element::Lava, 235, d, 1);
-        if (y > 2 && cells_[index(x, y - 2)] == Element::Empty && (nextRand() % 100) < 30) {
-            setCell(index(x, y - 2), Element::Spark, 22, static_cast<int8_t>((nextRand() % 7) - 3), -4);
+        if (y > 2 && cells_[index(x, y - 2)] == Element::Empty && (nextRand() % 100) < 35) {
+            setCell(index(x, y - 2), Element::Spark, 24, static_cast<int8_t>((nextRand() % 7) - 3), -5);
         }
-    } else if (y + 1 < height_ && cells_[index(x, y + 1)] == Element::Empty && (nextRand() % 100) < 40) {
-        setCell(index(x, y + 1), Element::Lava, 235, 0, 1);
     }
 }
 
 void World::render(PixelBuffer& buffer) const {
-    buffer.pixels = colors_;
+    const size_t n = cells_.size();
+    for (size_t i = 0; i < n; ++i) {
+        buffer.pixels[i] = (cells_[i] == Element::Empty) ? bgColors_[i] : colors_[i];
+    }
+
+    // Subtle translucent security field over anti-cheat Restricted Zones
+    for (const auto& z : restrictedZones_) {
+        for (int y = z.y0; y <= z.y1; ++y) {
+            for (int x = z.x0; x <= z.x1; ++x) {
+                bool onBorder = (x == z.x0 || x == z.x1 || y == z.y0 || y == z.y1);
+                if (onBorder) {
+                    if (((x + y) & 7) < 4) {
+                        tintPixel(buffer.pixels[index(x, y)], 125, 28, 32);
+                    }
+                } else if (cells_[index(x, y)] == Element::Empty && ((x + y) % 14) == 0) {
+                    tintPixel(buffer.pixels[index(x, y)], 20, 4, 6);
+                }
+            }
+        }
+    }
 
     for (int y = 0; y < height_; ++y) {
         for (int x = (y & 1); x < width_; x += 2) {
             Element e = cells_[index(x, y)];
             if (e == Element::Fire) {
-                addGlow(buffer, x, y, 4, 70, 28, 5);
+                addGlow(buffer, x, y, 4, 72, 28, 5);
             } else if (e == Element::Lava) {
-                addGlow(buffer, x, y, 3, 60, 18, 3);
+                addGlow(buffer, x, y, 3, 62, 18, 3);
             } else if (e == Element::Spark || e == Element::Charge) {
-                addGlow(buffer, x, y, 4, 40, 70, 95);
+                addGlow(buffer, x, y, 4, 42, 74, 100);
             } else if (e == Element::Acid) {
-                addGlow(buffer, x, y, 2, 10, 55, 16);
+                addGlow(buffer, x, y, 2, 12, 58, 18);
             } else if (e == Element::Core) {
-                addGlow(buffer, x, y, 5, 72, 56, 14);
+                addGlow(buffer, x, y, 6, 76, 58, 14);
             }
         }
     }
