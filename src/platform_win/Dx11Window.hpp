@@ -25,6 +25,7 @@ struct InputState {
     bool undoPressed = false;
     bool redoPressed = false;
     bool resetPressed = false;
+    bool reloadPressed = false;
 };
 
 class Dx11Window {

@@ -30,7 +30,6 @@ float4 PSMain(VSOut input) : SV_TARGET {
 
 Dx11Window::Dx11Window(int windowWidth, int windowHeight, int texWidth, int texHeight, const std::wstring& title)
     : texWidth_(texWidth), texHeight_(texHeight) {
-    // Enable crisp native resolution rendering on high-DPI displays
     SetProcessDPIAware();
 
     HINSTANCE hInst = GetModuleHandleW(nullptr);
@@ -193,6 +192,7 @@ InputState Dx11Window::consumeInput() {
     input_.undoPressed = false;
     input_.redoPressed = false;
     input_.resetPressed = false;
+    input_.reloadPressed = false;
     return snapshot;
 }
 
@@ -240,7 +240,6 @@ void Dx11Window::drawBuffer(const PixelBuffer& buffer, int shakeX, int shakeY) {
     context_->PSSetSamplers(0, 1, &sampler_);
     context_->Draw(3, 0);
 
-    // Reset viewport to neutral before ImGui renders so the HUD never shakes
     vp.TopLeftX = 0.0f;
     vp.TopLeftY = 0.0f;
     context_->RSSetViewports(1, &vp);
@@ -309,7 +308,9 @@ LRESULT CALLBACK Dx11Window::windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             if (uiWantsKeyboard) return 0;
             const bool ctrlDown = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
 
-            if (ctrlDown && wParam == 'Z') {
+            if (wParam == VK_F5) {
+                self->input_.reloadPressed = true;
+            } else if (ctrlDown && wParam == 'Z') {
                 self->input_.undoPressed = true;
             } else if (ctrlDown && wParam == 'Y') {
                 self->input_.redoPressed = true;

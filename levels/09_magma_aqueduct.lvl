@@ -1,0 +1,25 @@
+theme: CrimsonCaldera
+chapter: CH 3 // CRIMSON CALDERA
+title: 09: MAGMA AQUEDUCT
+objective: Steer the continuous lava stream over the water pit to burn the citadel door.
+hint: Build a sloped STONE bridge from the upper-left lava chute across the gap down to the right wood door (or float OIL over the pit).
+default: Stone
+budget: Stone 2200
+budget: Oil 2600
+budget: Wood 1200
+budget: Water 1000
+bg: 522 258 636 358
+rect: Armor 156 114 196 126
+rect: LavaTap 168 127 184 132
+rect: Armor 142 178 272 194
+rect: Armor 142 126 156 194
+rect: Armor 310 316 464 374
+rect: Empty 322 312 452 360
+rect: Water 322 326 452 359
+rect: Armor 510 246 648 372
+rect: Empty 522 258 636 358
+rect: Wood 510 288 522 324
+rect: Armor 486 324 522 338
+rect: Gunpowder 523 306 635 357
+core: 584 330
+shield: 478 232 652 376

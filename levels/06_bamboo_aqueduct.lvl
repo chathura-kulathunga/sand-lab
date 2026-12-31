@@ -1,0 +1,24 @@
+theme: JadeZen
+chapter: CH 2 // JADE ZEN GARDEN
+title: 06: BAMBOO AQUEDUCT
+objective: Cross the flooded waterfall chasm to ignite the shielded temple vault.
+hint: Build a high WOOD roof to block the waterfall and burn a low WOOD bridge across, OR let water fill the pit and float burning OIL across!
+default: Wood
+budget: Wood 2400
+budget: Oil 3200
+budget: Fire 450
+budget: Sand 1800
+bg: 474 224 610 358
+rect: Armor 150 288 252 304
+rect: Armor 236 288 252 372
+rect: Armor 236 358 464 372
+rect: Armor 324 112 350 122
+rect: WaterTap 331 123 343 128
+rect: Armor 408 288 462 304
+rect: Wood 412 278 464 287
+rect: Armor 462 212 622 372
+rect: Empty 474 224 610 358
+rect: Wood 462 266 474 290
+rect: Gunpowder 475 298 609 357
+core: 544 328
+shield: 414 206 626 376

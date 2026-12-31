@@ -3,6 +3,7 @@
 #include "sim/World.hpp"
 #include "sim/Levels.hpp"
 #include "audio/SoundEngine.hpp"
+#include "sim/SaveSystem.hpp"
 #include "platform_win/Dx11Window.hpp"
 #include "ui/HudOverlay.hpp"
 #include <mmsystem.h>
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
+#include <string>
 
 namespace {
     struct HistoryEntry {
@@ -23,7 +25,7 @@ namespace {
 
         constexpr int kSegments = 48;
         for (int i = 0; i < kSegments; ++i) {
-            if (blocked && (i % 3 == 0)) continue; // Dashed red warning ring inside shielded zone
+            if (blocked && (i % 3 == 0)) continue;
             double angle = (6.28318530718 * i) / kSegments;
             int x = cx + static_cast<int>(std::lround(std::cos(angle) * drawR));
             int y = cy + static_cast<int>(std::lround(std::sin(angle) * drawR));
@@ -31,7 +33,6 @@ namespace {
         }
 
         if (blocked) {
-            // Crisp red X in center so player instantly sees anti-cheat shield
             int arm = std::clamp(drawR / 2, 4, 9);
             for (int d = -arm; d <= arm; ++d) {
                 buffer.setPixel(cx + d, cy + d, ringColor);
@@ -54,6 +55,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 #endif
 
     timeBeginPeriod(1);
+    initLevels();
 
     PixelBuffer buffer(kSimWidth, kSimHeight);
     World world(kSimWidth, kSimHeight);
@@ -71,6 +73,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     telemetry.gridHeight = kSimHeight;
     telemetry.maxParticles = kSimWidth * kSimHeight;
 
+    // Load saved progress & settings
+    SaveData loaded = SaveSystem::load();
+    hudState.dock = static_cast<DockPosition>(std::clamp(loaded.dockPos, 0, 3));
+    hudState.brushRadius = std::clamp(loaded.brushRadius, 1, 45);
+    hudState.soundEnabled = loaded.soundEnabled;
+    hudState.clearedTitles = loaded.clearedTitles;
+    hudState.usingExternalLevels = isUsingExternalLevels();
+
+    auto persistSave = [&]() {
+        SaveData d{};
+        d.lastLevel = hudState.currentLevel;
+        d.dockPos = static_cast<int>(hudState.dock);
+        d.brushRadius = hudState.brushRadius;
+        d.soundEnabled = hudState.soundEnabled;
+        d.clearedTitles = hudState.clearedTitles;
+        SaveSystem::save(d);
+    };
+
     std::deque<HistoryEntry> undoStack;
     std::deque<HistoryEntry> redoStack;
 
@@ -81,8 +101,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
 
     auto startPuzzle = [&](int idx) {
+        int total = getPuzzleCount();
         hudState.mode = GameMode::Puzzle;
-        hudState.currentLevel = std::clamp(idx, 0, kPuzzleCount - 1);
+        hudState.currentLevel = std::clamp(idx, 0, std::max(0, total - 1));
         const PuzzleLevelInfo& info = getPuzzleInfo(hudState.currentLevel);
         hudState.budgets = info.budgets;
         hudState.selectedTool = info.defaultTool;
@@ -92,6 +113,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         loadPuzzleLevel(world, hudState.currentLevel);
         undoStack.clear();
         redoStack.clear();
+        persistSave();
     };
 
     auto startPreset = [&](SandboxPreset preset) {
@@ -106,7 +128,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         redoStack.clear();
     };
 
-    startPuzzle(0);
+    startPuzzle(loaded.lastLevel);
+
+    DockPosition lastSavedDock = hudState.dock;
+    int lastSavedBrush = hudState.brushRadius;
+    bool lastSavedSound = hudState.soundEnabled;
 
     int prevMouseX = -1;
     int prevMouseY = -1;
@@ -154,6 +180,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (in.toggleHudPressed) hudState.visible = !hudState.visible;
         if (in.undoPressed) hudState.undoRequested = true;
         if (in.redoPressed) hudState.redoRequested = true;
+        if (in.reloadPressed) hudState.reloadLevelsRequested = true;
+
+        if (hudState.exportLevelsRequested) {
+            if (exportBuiltinLevelsToFolder()) {
+                hudState.usingExternalLevels = isUsingExternalLevels();
+                hudState.devStatusMsg = "Exported to levels/ folder!";
+                if (hudState.mode == GameMode::Puzzle) startPuzzle(hudState.currentLevel);
+            } else {
+                hudState.devStatusMsg = "Export failed!";
+            }
+            hudState.exportLevelsRequested = false;
+        }
+
+        if (hudState.reloadLevelsRequested) {
+            initLevels();
+            hudState.usingExternalLevels = isUsingExternalLevels();
+            hudState.devStatusMsg = "Reloaded " + std::to_string(getPuzzleCount()) + " levels!";
+            if (hudState.mode == GameMode::Puzzle) {
+                startPuzzle(hudState.currentLevel);
+            }
+            hudState.reloadLevelsRequested = false;
+        }
 
         if (hudState.loadPuzzleIndex >= 0) {
             startPuzzle(hudState.loadPuzzleIndex);
@@ -297,7 +345,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (sfx & SoundFire)   sound.play(Sfx::Fire);
 
         if (isPuzzle && hudState.coreTriggered) {
-            hudState.completedLevels[hudState.currentLevel] = true;
+            const std::string& title = getPuzzleInfo(hudState.currentLevel).title;
+            if (hudState.clearedTitles.insert(title).second) {
+                persistSave();
+            }
+        }
+
+        if (hudState.dock != lastSavedDock || hudState.brushRadius != lastSavedBrush || hudState.soundEnabled != lastSavedSound) {
+            lastSavedDock = hudState.dock;
+            lastSavedBrush = hudState.brushRadius;
+            lastSavedSound = hudState.soundEnabled;
+            persistSave();
         }
 
         world.render(buffer);
@@ -343,6 +401,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
     }
 
+    persistSave();
     timeEndPeriod(1);
     return 0;
 }

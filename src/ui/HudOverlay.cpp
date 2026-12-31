@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace {
     bool fileExists(const char* path) {
@@ -20,6 +21,17 @@ namespace {
             case ThemeId::GoldenCitadel:  return ImVec4(0.96f, 0.80f, 0.34f, 1.0f);
             default:                      return ImVec4(0.86f, 0.71f, 0.24f, 1.0f);
         }
+    }
+
+    int countClearedLevels(const std::unordered_set<std::string>& clearedTitles) {
+        int total = getPuzzleCount();
+        int cleared = 0;
+        for (int i = 0; i < total; ++i) {
+            if (clearedTitles.count(getPuzzleInfo(i).title) > 0) {
+                ++cleared;
+            }
+        }
+        return cleared;
     }
 
     void drawToolIcon(ImDrawList* dl, BrushTool tool, ImVec2 c, float s, bool locked) {
@@ -334,11 +346,12 @@ void HudOverlay::drawTopHeader(HudState& state, const TelemetryData& telemetry) 
     ImGui::SameLine();
 
     if (state.mode == GameMode::Puzzle) {
+        const int totalLevels = getPuzzleCount();
         const PuzzleLevelInfo& info = getPuzzleInfo(state.currentLevel);
 
         if (state.showLevelSelect) ImGui::PushStyleColor(ImGuiCol_Border, accentCol);
         char lvlBtn[32];
-        std::snprintf(lvlBtn, sizeof(lvlBtn), "Map %d/%d", state.currentLevel + 1, kPuzzleCount);
+        std::snprintf(lvlBtn, sizeof(lvlBtn), "Map %d/%d", state.currentLevel + 1, totalLevels);
         if (ImGui::Button(lvlBtn)) {
             state.showLevelSelect = !state.showLevelSelect;
         }
@@ -346,23 +359,23 @@ void HudOverlay::drawTopHeader(HudState& state, const TelemetryData& telemetry) 
 
         ImGui::SameLine();
         if (ImGui::Button("<")) {
-            state.loadPuzzleIndex = (state.currentLevel + kPuzzleCount - 1) % kPuzzleCount;
+            state.loadPuzzleIndex = (state.currentLevel + totalLevels - 1) % totalLevels;
         }
         ImGui::SameLine();
         if (titleFont_) ImGui::PushFont(titleFont_);
-        ImGui::TextColored(accentCol, "%s", info.title);
+        ImGui::TextColored(accentCol, "%s", info.title.c_str());
         if (titleFont_) ImGui::PopFont();
         ImGui::SameLine();
         if (ImGui::Button(">")) {
-            state.loadPuzzleIndex = (state.currentLevel + 1) % kPuzzleCount;
+            state.loadPuzzleIndex = (state.currentLevel + 1) % totalLevels;
         }
 
         if (smallFont_) ImGui::PushFont(smallFont_);
-        ImGui::TextColored(ImVec4(accentCol.x, accentCol.y, accentCol.z, 0.85f), "%s", info.chapter);
+        ImGui::TextColored(ImVec4(accentCol.x, accentCol.y, accentCol.z, 0.85f), "%s", info.chapter.c_str());
         ImGui::SameLine();
-        ImGui::TextDisabled("—");
+        ImGui::TextDisabled("-");
         ImGui::SameLine();
-        ImGui::Text("%s", info.objective);
+        ImGui::Text("%s", info.objective.c_str());
         if (smallFont_) ImGui::PopFont();
     } else {
         constexpr const char* kPresetNames[] = { "Volcano vs Dam", "Fortress Breach", "Acid & Vines", "Blank" };
@@ -379,9 +392,9 @@ void HudOverlay::drawTopHeader(HudState& state, const TelemetryData& telemetry) 
             if (active) ImGui::PopStyleColor(2);
         }
         if (smallFont_) ImGui::PushFont(smallFont_);
-        ImGui::TextColored(accentCol, "Biome: %s", themeName(state.currentTheme));
+        ImGui::TextColored(accentCol, "Theme: %s", themeName(state.currentTheme));
         ImGui::SameLine();
-        ImGui::TextDisabled("(Change theme in Settings)");
+        ImGui::TextDisabled("(Change in Settings)");
         if (smallFont_) ImGui::PopFont();
     }
     ImGui::End();
@@ -395,13 +408,13 @@ void HudOverlay::drawTopHeader(HudState& state, const TelemetryData& telemetry) 
     ImGui::BeginDisabled(!state.canUndo);
     if (ImGui::Button("Undo")) state.undoRequested = true;
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Undo last stroke (Ctrl+Z)");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Undo (Ctrl+Z)");
 
     ImGui::SameLine();
     ImGui::BeginDisabled(!state.canRedo);
     if (ImGui::Button("Redo")) state.redoRequested = true;
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Redo stroke (Ctrl+Y)");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Redo (Ctrl+Y)");
 
     ImGui::SameLine();
     if (state.paused) ImGui::PushStyleColor(ImGuiCol_Button, roseCol);
@@ -565,34 +578,55 @@ void HudOverlay::drawLevelSelectPopup(HudState& state) {
     if (!state.showLevelSelect) return;
 
     const ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.48f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(640.0f * uiScale_, 0.0f), ImGuiCond_Always);
-    ImGui::Begin("CAMPAIGN MAP // 5 CHAPTERS (15 VAULTS)", &state.showLevelSelect,
-        ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+    const int totalLevels = getPuzzleCount();
+    const int cleared = countClearedLevels(state.clearedTitles);
 
-    int cleared = 0;
-    for (bool c : state.completedLevels) {
-        if (c) ++cleared;
-    }
-    ImGui::TextDisabled("Vaults Cracked: %d / %d", cleared, kPuzzleCount);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.48f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(640.0f * uiScale_, 220.0f * uiScale_), ImVec2(640.0f * uiScale_, io.DisplaySize.y * 0.78f));
+
+    char header[64];
+    std::snprintf(header, sizeof(header), "CAMPAIGN MAP (%d VAULTS)###CampaignMap", totalLevels);
+    ImGui::Begin(header, &state.showLevelSelect,
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+
+    ImGui::TextDisabled("Cleared: %d / %d  |  Source: %s",
+        cleared, totalLevels, state.usingExternalLevels ? "levels/ folder" : "Built-in");
     ImGui::Separator();
+
+    // Group levels dynamically by chapter name so added .lvl files appear automatically
+    struct ChapterGroup {
+        std::string name;
+        ThemeId theme;
+        std::vector<int> indices;
+    };
+    std::vector<ChapterGroup> groups;
+    for (int i = 0; i < totalLevels; ++i) {
+        const PuzzleLevelInfo& info = getPuzzleInfo(i);
+        auto it = std::find_if(groups.begin(), groups.end(), [&](const ChapterGroup& g) {
+            return g.name == info.chapter;
+        });
+        if (it == groups.end()) {
+            groups.push_back({ info.chapter, info.theme, { i } });
+        } else {
+            it->indices.push_back(i);
+        }
+    }
 
     const float btnW = 194.0f * uiScale_;
     const float btnH = 34.0f * uiScale_;
 
-    for (int ch = 0; ch < 5; ++ch) {
-        const PuzzleLevelInfo& first = getPuzzleInfo(ch * 3);
-        ImVec4 chColor = themeAccentColor(first.theme);
+    for (size_t gIdx = 0; gIdx < groups.size(); ++gIdx) {
+        const auto& grp = groups[gIdx];
+        ImVec4 chColor = themeAccentColor(grp.theme);
+        ImGui::TextColored(chColor, "%s", grp.name.c_str());
 
-        ImGui::TextColored(chColor, "%s", first.chapter);
-        for (int sub = 0; sub < 3; ++sub) {
-            int idx = ch * 3 + sub;
-            if (idx >= kPuzzleCount) break;
-            if (sub > 0) ImGui::SameLine();
+        for (size_t k = 0; k < grp.indices.size(); ++k) {
+            int idx = grp.indices[k];
+            if (k % 3 != 0) ImGui::SameLine();
 
             const PuzzleLevelInfo& info = getPuzzleInfo(idx);
             bool active = (state.mode == GameMode::Puzzle && state.currentLevel == idx);
-            bool done = state.completedLevels[idx];
+            bool done = (state.clearedTitles.count(info.title) > 0);
 
             if (active) {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.28f, 0.22f, 0.06f, 0.96f));
@@ -602,19 +636,19 @@ void HudOverlay::drawLevelSelectPopup(HudState& state) {
                 ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.32f, 0.80f, 0.48f, 0.85f));
             }
 
-            char label[64];
-            std::snprintf(label, sizeof(label), "%s%s##Lvl%d", done ? "[OK] " : "", info.title, idx);
+            char label[96];
+            std::snprintf(label, sizeof(label), "%s%s##Lvl%d", done ? "[OK] " : "", info.title.c_str(), idx);
             if (ImGui::Button(label, ImVec2(btnW, btnH))) {
                 state.loadPuzzleIndex = idx;
                 state.showLevelSelect = false;
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", info.objective);
+                ImGui::SetTooltip("%s", info.objective.c_str());
             }
 
             if (active || done) ImGui::PopStyleColor(2);
         }
-        if (ch < 4) ImGui::Spacing();
+        if (gIdx + 1 < groups.size()) ImGui::Spacing();
     }
 
     ImGui::End();
@@ -647,14 +681,10 @@ void HudOverlay::drawSettingsPopup(HudState& state) {
     }
 
     ImGui::Spacing();
-    ImGui::TextColored(goldCol, "VISUAL BIOME / THEME");
+    ImGui::TextColored(goldCol, "VISUAL THEME");
     constexpr const char* kThemeShort[] = { "Obsidian", "Jade Zen", "Caldera", "Biolume", "Citadel" };
     for (int i = 0; i < 5; ++i) {
-        if (i == 3) {
-            // Wrap cleanly onto row 2
-        } else if (i > 0) {
-            ImGui::SameLine();
-        }
+        if (i != 0 && i != 3) ImGui::SameLine();
         bool active = (static_cast<int>(state.currentTheme) == i);
         ImVec4 accent = themeAccentColor(static_cast<ThemeId>(i));
         if (active) {
@@ -668,7 +698,7 @@ void HudOverlay::drawSettingsPopup(HudState& state) {
     }
 
     ImGui::Spacing();
-    ImGui::TextColored(goldCol, "BRUSH & SIMULATION SPEED");
+    ImGui::TextColored(goldCol, "BRUSH & SPEED");
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::SliderInt("##SetBrush", &state.brushRadius, 1, 45, "Brush Size: %d px");
 
@@ -693,11 +723,33 @@ void HudOverlay::drawSettingsPopup(HudState& state) {
     }
 
     ImGui::Spacing();
+    ImGui::TextColored(goldCol, "LEVEL FILES (DEV)");
+    if (smallFont_) ImGui::PushFont(smallFont_);
+    ImGui::TextDisabled("Active: %s (%d levels)",
+        state.usingExternalLevels ? "levels/ folder" : "Built-in", getPuzzleCount());
+    if (smallFont_) ImGui::PopFont();
+
+    if (ImGui::Button("Export Levels", ImVec2(150.0f * uiScale_, 0.0f))) {
+        state.exportLevelsRequested = true;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Write editable .lvl files into levels/ folder");
+
+    ImGui::SameLine();
+    if (ImGui::Button("Reload (F5)", ImVec2(150.0f * uiScale_, 0.0f))) {
+        state.reloadLevelsRequested = true;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reload edited or new .lvl files live");
+
+    if (!state.devStatusMsg.empty()) {
+        ImGui::TextColored(ImVec4(0.45f, 0.92f, 0.62f, 1.0f), "%s", state.devStatusMsg.c_str());
+    }
+
+    ImGui::Spacing();
     ImGui::TextColored(goldCol, "DISPLAY & AUDIO");
     ImGui::Checkbox("Show Live Telemetry Graphs", &state.showTelemetry);
-    ImGui::Checkbox("Sound Effects (Synth Audio)", &state.soundEnabled);
+    ImGui::Checkbox("Sound Effects", &state.soundEnabled);
     if (smallFont_) ImGui::PushFont(smallFont_);
-    ImGui::TextDisabled("[H] Hide HUD | [Ctrl+Z] Undo | [R] Reset | [Wheel] Size");
+    ImGui::TextDisabled("[H] Hide HUD | [F5] Reload | [Ctrl+Z] Undo");
     if (smallFont_) ImGui::PopFont();
 
     ImGui::End();
@@ -712,26 +764,26 @@ void HudOverlay::drawHelpPopup(HudState& state) {
 
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.45f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(510.0f * uiScale_, 0.0f), ImGuiCond_Always);
-    ImGui::Begin("HINT & FIELD MANUAL", &state.showHelp, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::Begin("HINT & GUIDE", &state.showHelp, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
 
     if (state.mode == GameMode::Puzzle) {
         const PuzzleLevelInfo& info = getPuzzleInfo(state.currentLevel);
         if (titleFont_) ImGui::PushFont(titleFont_);
-        ImGui::TextColored(accentCol, "%s", info.title);
+        ImGui::TextColored(accentCol, "%s", info.title.c_str());
         if (titleFont_) ImGui::PopFont();
         ImGui::Separator();
-        ImGui::TextWrapped("%s", info.hint);
+        ImGui::TextWrapped("%s", info.hint.c_str());
         ImGui::Spacing();
     }
 
-    ImGui::TextColored(goldCol, "VAULT RULES & KEY REACTIONS");
+    ImGui::TextColored(goldCol, "RULES & REACTIONS");
     ImGui::Separator();
-    ImGui::BulletText("Red Shielded Zones: Cannot paint or zap directly inside—engineer from outside!");
-    ImGui::BulletText("Dark Armor (gold bolts): Acid-proof, blast-proof, and non-conductive.");
-    ImGui::BulletText("Silver Metal: Conducts Zap electricity cleanly (even underwater!).");
-    ImGui::BulletText("Stone Bricks: Melts in Acid and breaks under nearby Powder blasts.");
-    ImGui::BulletText("Oil floats on Water; Water turns Lava into solid Stone; Water grows Vines.");
-    ImGui::BulletText("Swirl: Hold cursor near liquids/lava to whip them upward across walls.");
+    ImGui::BulletText("Red Zones: You cannot paint or zap inside. Build from outside.");
+    ImGui::BulletText("Dark Armor (gold bolts): Blocks acid, blasts, and lightning.");
+    ImGui::BulletText("Silver Metal: Carries Zap electricity (even underwater).");
+    ImGui::BulletText("Stone Bricks: Melts in Acid and breaks under Powder blasts.");
+    ImGui::BulletText("Oil floats on Water. Water cools Lava into Stone and grows Vines.");
+    ImGui::BulletText("Swirl: Hold near liquids or lava to fling them upward.");
 
     ImGui::Spacing();
     if (ImGui::Button("Got It!", ImVec2(-1.0f, 34.0f * uiScale_))) {
@@ -775,11 +827,8 @@ void HudOverlay::drawVictoryBanner(HudState& state) {
 
     const ImGuiIO& io = ImGui::GetIO();
     const ImVec4 goldCol = ImVec4(0.96f, 0.81f, 0.30f, 1.0f);
-
-    int cleared = 0;
-    for (bool c : state.completedLevels) {
-        if (c) ++cleared;
-    }
+    const int totalLevels = getPuzzleCount();
+    const int cleared = countClearedLevels(state.clearedTitles);
 
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.30f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(410.0f * uiScale_, 0.0f), ImGuiCond_Always);
@@ -792,11 +841,11 @@ void HudOverlay::drawVictoryBanner(HudState& state) {
     if (titleFont_) ImGui::PopFont();
     ImGui::Separator();
 
-    const bool hasNext = (state.currentLevel + 1 < kPuzzleCount);
+    const bool hasNext = (state.currentLevel + 1 < totalLevels);
     if (hasNext) {
-        ImGui::Text("Campaign Progress: %d / %d Vaults Cleared", cleared, kPuzzleCount);
+        ImGui::Text("Progress Saved: %d / %d Vaults Cleared", cleared, totalLevels);
     } else {
-        ImGui::TextWrapped("GRAND MASTER! All %d vaults cleared across all 5 chapters!", kPuzzleCount);
+        ImGui::TextWrapped("ALL %d VAULTS CLEARED! Progress saved.", totalLevels);
     }
 
     ImGui::Spacing();

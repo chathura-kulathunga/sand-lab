@@ -1,0 +1,29 @@
+theme: BiolumeTrench
+chapter: CH 4 // BIOLUME TRENCH
+title: 11: ORDER OF OPERATIONS
+objective: Lava above, water in the middle, vault below. Choose the right sequence!
+hint: 1) Melt the LEFT stone plug of the middle water tank with ACID so it drains. 2) Melt the middle floor and top lava plug so lava drops into the vault.
+default: Acid
+budget: Acid 2400
+budget: Stone 1200
+budget: Sand 1200
+budget: Water 800
+bg: 262 116 376 174
+bg: 262 210 376 262
+bg: 272 302 444 366
+rect: Armor 250 104 388 186
+rect: Empty 262 116 376 174
+rect: Lava 262 126 376 173
+rect: Stone 302 175 336 186
+rect: Armor 250 198 388 274
+rect: Empty 262 210 376 262
+rect: Water 262 218 376 261
+rect: Stone 250 232 261 261
+rect: Stone 302 263 336 274
+rect: Armor 228 262 260 274
+rect: Armor 260 290 456 378
+rect: Empty 272 302 444 366
+rect: Empty 300 288 338 304
+rect: Gunpowder 273 326 443 365
+core: 408 342
+shield: 256 284 460 380
