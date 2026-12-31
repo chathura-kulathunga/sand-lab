@@ -2,6 +2,7 @@
 #include "sim/Elements.hpp"
 #include "sim/World.hpp"
 #include "sim/Levels.hpp"
+#include "audio/SoundEngine.hpp"
 #include "sim/SaveSystem.hpp"
 #include "platform_win/Dx11Window.hpp"
 #include "ui/HudOverlay.hpp"
@@ -58,6 +59,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     PixelBuffer buffer(kSimWidth, kSimHeight);
     World world(kSimWidth, kSimHeight);
+    SoundEngine sound;
     Dx11Window window(1440, 810, kSimWidth, kSimHeight, L"Sand-Lab");
     if (!window.isValid()) {
         timeEndPeriod(1);
@@ -334,6 +336,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         world.getShakeOffset(shakeX, shakeY);
 
         hudState.coreTriggered = world.isCoreTriggered();
+        sound.setEnabled(hudState.soundEnabled);
+        uint8_t sfx = world.consumeSoundEvents();
+        if (sfx & SoundWin)    sound.play(Sfx::Win);
+        if (sfx & SoundBoom)   sound.play(Sfx::Boom);
+        if (sfx & SoundZap)    sound.play(Sfx::Zap);
+        if (sfx & SoundSizzle) sound.play(Sfx::Sizzle);
+        if (sfx & SoundFire)   sound.play(Sfx::Fire);
+
         if (isPuzzle && hudState.coreTriggered) {
             const std::string& title = getPuzzleInfo(hudState.currentLevel).title;
             if (hudState.clearedTitles.insert(title).second) {

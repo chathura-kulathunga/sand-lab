@@ -24,6 +24,15 @@ struct WorldSnapshot {
     int coreY = -1;
 };
 
+enum SoundFlag : uint8_t {
+    SoundNone   = 0,
+    SoundBoom   = 1,
+    SoundZap    = 2,
+    SoundSizzle = 4,
+    SoundWin    = 8,
+    SoundFire   = 16
+};
+
 class World {
 public:
     World(int width, int height);
@@ -60,6 +69,12 @@ public:
     int height() const { return height_; }
     int particleCount() const { return particleCount_; }
     bool isCoreTriggered() const { return coreTriggered_; }
+    uint8_t consumeSoundEvents() {
+        uint8_t e = soundEvents_;
+        soundEvents_ = 0;
+        return e;
+    }
+
 
 private:
     bool inBounds(int x, int y) const {
@@ -105,6 +120,7 @@ private:
     int coreX_ = -1;
     int coreY_ = -1;
     float shakeIntensity_ = 0.0f;
+    uint8_t soundEvents_ = 0;
     uint8_t tick_ = 1;
     uint32_t rngState_ = 0x9E3779B9u;
 

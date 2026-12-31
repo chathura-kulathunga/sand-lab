@@ -129,6 +129,7 @@ void World::clear() {
     coreX_ = -1;
     coreY_ = -1;
     shakeIntensity_ = 0.0f;
+    soundEvents_ = 0;
 }
 
 WorldSnapshot World::captureSnapshot() const {
@@ -350,6 +351,7 @@ int World::paintCircle(int cx, int cy, int radius, Element element, int maxPixel
             }
         }
     }
+    if (placed > 0 && element == Element::Fire) soundEvents_ |= SoundFire;
     return placed;
 }
 
@@ -425,6 +427,7 @@ void World::triggerCoreVictory(int cx, int cy) {
     if (coreTriggered_) return;
     coreTriggered_ = true;
     shakeIntensity_ = std::max(shakeIntensity_, 9.0f);
+    soundEvents_ |= SoundWin;
 
     for (int i = 0; i < 120; ++i) {
         int sx = cx + static_cast<int>(nextRand() % 29) - 14;
@@ -446,6 +449,7 @@ bool World::castLightning(int startX, int startY) {
     }
 
     shakeIntensity_ = std::max(shakeIntensity_, 3.5f);
+    soundEvents_ |= SoundZap;
     int bolts = 2;
     for (int b = 0; b < bolts; ++b) {
         int x = startX + static_cast<int>(nextRand() % 7) - 3;
@@ -510,6 +514,7 @@ bool World::castLightning(int startX, int startY) {
 
 void World::explode(int cx, int cy, int radius) {
     shakeIntensity_ = std::min(12.0f, std::max(shakeIntensity_, radius * 0.36f));
+    soundEvents_ |= SoundBoom;
 
     const int r2 = radius * radius;
     const int innerR2 = (radius * radius) / 3;
@@ -961,6 +966,7 @@ void World::updateAcid(int x, int y) {
             uint32_t meltChance = (target == Element::Metal) ? 2 :
                                   (target == Element::Stone) ? 6 : 16;
             if ((nextRand() % 100) < meltChance) {
+                soundEvents_ |= SoundSizzle;
                 setCell(nIdx, Element::Smoke, 35, 0, -1);
                 colors_[nIdx] = PixelBuffer::packColor(90, 215, 112);
                 clearCell(idx);
@@ -1048,6 +1054,7 @@ void World::updateLava(int x, int y) {
             return;
         } else if (ne == Element::Water) {
             touchedWater = true;
+            soundEvents_ |= SoundSizzle;
             if ((nextRand() % 100) < 45) {
                 setCell(nIdx, Element::Smoke, 55, 0, -1);
                 colors_[nIdx] = PixelBuffer::packColor(210, 220, 230);
@@ -1138,6 +1145,7 @@ void World::updateFire(int x, int y) {
         return;
     }
     --life_[idx];
+    if (life_[idx] > 28 && (nextRand() % 220) == 0) soundEvents_ |= SoundFire;
 
     uint8_t l = life_[idx];
     if (l > 35) {
